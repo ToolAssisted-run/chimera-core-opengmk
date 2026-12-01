@@ -498,10 +498,11 @@ fn apply_input(input: &mut gm8emulator::input::Input, buttons: [u64; 2], held: [
             (Btn::Mouse(b), false) => input.mouse_release(b, true),
         }
     }
-    // the pointer: 0..8191 across the window, as the config declares
+    // the pointer: 0..8191 across the window, as the config declares (or how far
+    // it moved, when the game has just put it somewhere: Input::mouse_input)
     let x = (axes[0].clamp(0, 8191) as i64 * size.0 as i64 / 8192) as i32;
     let y = (axes[1].clamp(0, 8191) as i64 * size.1 as i64 / 8192) as i32;
-    input.mouse_move_to((x, y));
+    input.mouse_input((x, y), (size.0 as i32 / 2, size.1 as i32 / 2));
 }
 
 /// One step. The controls were set by SetButton and SetAxis (there are more

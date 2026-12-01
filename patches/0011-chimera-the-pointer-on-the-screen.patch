@@ -1,0 +1,82 @@
+--- a/gm8emulator/src/gml/kernel.rs
++++ b/gm8emulator/src/gml/kernel.rs
+@@ -168,19 +168,26 @@
+         unimplemented!("Called unimplemented kernel function display_reset")
+     }
+ 
+-    pub fn display_mouse_get_x(&self, _args: &[Value]) -> gml::Result<Value> {
+-        // Expected arg count: 0
+-        unimplemented!("Called unimplemented kernel function display_mouse_get_x")
++    // The pointer on the screen: where the window is (window_get_x/y, which
++    // window_set_position sets) plus the pointer in the window, which comes
++    // from the input of the step, so it is the same on every run.
++    pub fn display_mouse_get_x(&self, args: &[Value]) -> gml::Result<Value> {
++        expect_args!(args, [])?;
++        Ok(self.window_offset_spoof.0.saturating_add(self.input.mouse_x()).into())
+     }
+ 
+-    pub fn display_mouse_get_y(&self, _args: &[Value]) -> gml::Result<Value> {
+-        // Expected arg count: 0
+-        unimplemented!("Called unimplemented kernel function display_mouse_get_y")
++    pub fn display_mouse_get_y(&self, args: &[Value]) -> gml::Result<Value> {
++        expect_args!(args, [])?;
++        Ok(self.window_offset_spoof.1.saturating_add(self.input.mouse_y()).into())
+     }
+ 
+-    pub fn display_mouse_set(&mut self, _args: &[Value]) -> gml::Result<Value> {
+-        // Expected arg count: 2
+-        unimplemented!("Called unimplemented kernel function display_mouse_set")
++    // The host's pointer is not moved: see Input::mouse_input for what the next
++    // step's input then means.
++    pub fn display_mouse_set(&mut self, args: &[Value]) -> gml::Result<Value> {
++        let (x, y) = expect_args!(args, [int, int])?;
++        let (window_x, window_y) = self.window_offset_spoof;
++        self.input.mouse_put_at((x.saturating_sub(window_x), y.saturating_sub(window_y)));
++        Ok(Default::default())
+     }
+ 
+     pub fn window_set_visible(&mut self, args: &[Value]) -> gml::Result<Value> {
+--- a/gm8emulator/src/input.rs
++++ b/gm8emulator/src/input.rs
+@@ -948,6 +948,8 @@
+     button_state_press: ArraySerde<bool, KEY_MAX>,
+     button_state_release: ArraySerde<bool, KEY_MAX>,
+     mouse_position: (i32, i32),
++    // where the game put the pointer since the last step, if it did
++    mouse_put: Option<(i32, i32)>,
+     mouse_wheel: (bool, bool),
+ 
+     // gamemaker weirdness
+@@ -967,6 +969,7 @@
+             button_state_press: ArraySerde([false; KEY_MAX]),
+             button_state_release: ArraySerde([false; KEY_MAX]),
+             mouse_position: (0, 0),
++            mouse_put: None,
+             mouse_wheel: (false, false),
+             key_current: 0,
+             key_previous: 0,
+@@ -1013,6 +1016,24 @@
+         self.mouse_position = pos;
+     }
+ 
++    /// The game puts the pointer somewhere (display_mouse_set).
++    pub fn mouse_put_at(&mut self, pos: (i32, i32)) {
++        self.mouse_position = pos;
++        self.mouse_put = Some(pos);
++    }
++
++    /// The step's pointer, from its input. A game that looks around with the
++    /// mouse puts the pointer back in one place every step and turns by how
++    /// far it has moved from there. So in the step after the game put it
++    /// somewhere, the input's distance from the window's centre is how far the
++    /// pointer moved; in any other step the input is the place itself.
++    pub fn mouse_input(&mut self, pos: (i32, i32), centre: (i32, i32)) {
++        self.mouse_position = match self.mouse_put.take() {
++            Some(put) => (put.0.saturating_add(pos.0 - centre.0), put.1.saturating_add(pos.1 - centre.1)),
++            None => pos,
++        };
++    }
++
+     pub fn mouse_release(&mut self, code: i8, store_cur_prev: bool) {
+         let button = match mouse2button(code) {
+             Some(button) => button,

@@ -337,12 +337,48 @@ fn data_block(calls: &Option<String>) -> Vec<u8> {
     list(&mut d, 800, &[]); // fonts
     list(&mut d, 800, &[]); // timelines
     let mut events: Vec<Vec<(u32, Vec<CodeAction>)>> = (0..12).map(|_| Vec::new()).collect();
-    let (mut create, mut step) = (CREATE.to_string(), STEP.to_string());
+    let (mut create, mut step, mut draw) = (CREATE.to_string(), STEP.to_string(), DRAW.to_string());
     match call.as_deref() {
         Some(["extcall", _, func]) => step += &format!("if (ang == 40) score += 1000 * ext_{func}(1);\n"),
         Some(["dll", lib, func]) => step += &library_call(lib, func, "if (ang == 40) "),
         Some(["dllc", lib, func]) => create += &library_call(lib, func, ""),
         Some(["bigpics"]) => {}
+        // "mouselook": as a first-person game does, the game turns (adds to px
+        // and py, where the square is drawn) by how far the pointer is from the
+        // middle of the screen and puts it back there, every step from the
+        // second. "mouselook:noput" never puts it back (how the test is broken).
+        // "mouselook:ref:X" puts the pointer there too (the game's mouse_x is in
+        // the picture) but turns by nothing it reads: it draws what the game must
+        // show when it has turned px to X.
+        Some(["mouselook", rest @ ..]) => {
+            create += "window_set_position(100, 50); px = 160; py = 120; looked = 0;\n";
+            let plain = "if (mouse_check_button(mb_left)) { px = mouse_x; py = mouse_y; }";
+            assert!(step.contains(plain));
+            let (look, at) = match rest {
+                ["ref", x] => (format!("px = {x}; display_mouse_set(640, 360);"), "\"640,360\""),
+                _ => (
+                    "if (looked) { px += (display_mouse_get_x() - 640) / 10; py += (display_mouse_get_y() - 360) / 10; }\nlooked = 1;"
+                        .to_string()
+                        + if rest.is_empty() { " display_mouse_set(640, 360);" } else { "" },
+                    "string(display_mouse_get_x()) + \",\" + string(display_mouse_get_y())",
+                ),
+            };
+            step = step.replace(plain, &look);
+            draw += &format!("draw_text(8, 56, \"look \" + string(px) + \",\" + string(py) + \" at \" + {at});\n");
+        }
+        // "screenmouse": the game moves its window to (100, 50) and reads the
+        // pointer on the screen (display_mouse_get_x/y) instead of the one in
+        // the room, taking the window's place off again, so it draws what the
+        // plain game draws. "screenmouse:still" leaves the window where it is,
+        // so the square lands 100 and 50 pixels off (how the test is broken).
+        Some(["screenmouse", rest @ ..]) => {
+            if rest.is_empty() {
+                create += "window_set_position(100, 50);\n";
+            }
+            let plain = "px = mouse_x; py = mouse_y;";
+            assert!(step.contains(plain));
+            step = step.replace(plain, "px = display_mouse_get_x() - 100; py = display_mouse_get_y() - 50;");
+        }
         // loads a sound from a file that sat beside the game, in another case, and
         // adds 1000 to the score if that worked (sound_add answers -1 if not)
         Some(["ownfiles"]) => {
@@ -353,7 +389,7 @@ fn data_block(calls: &Option<String>) -> Vec<u8> {
     }
     events[0] = vec![(0, vec![code(&create)])];
     events[3] = vec![(0, vec![code(&step)])];
-    events[8] = vec![(0, vec![code(DRAW)])];
+    events[8] = vec![(0, vec![code(&draw)])];
     let obj = Object {
         name: pas("obj_ball"),
         sprite_index: -1,
@@ -478,6 +514,8 @@ fn main() {
     // tenth step too (the answer is added to the score as for "dll").
     // "bigpics" gives the game six very large sprites (see data_block);
     // "ownfiles" has it load a sound from its own Sound folder at its tenth step.
+    // "screenmouse" has it read the pointer on the screen, and "mouselook" look
+    // around with it (see data_block).
     let calls = args.next();
     let mut exe = vec![0u8; 3_800_004];
     // MZ, and a PE header with one section

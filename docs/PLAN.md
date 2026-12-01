@@ -387,6 +387,117 @@ loaded, unlike the bare .exe), `zipchoice` (two .exe files that are not games
 beside the game: it runs the same), `zipnogame` (no game in the zip: refused
 with the .exe files named; no .exe: says so). Each was broken on purpose once.
 
+## The pointer on the screen (chimera#700)
+
+The free game imscared (the download named imscared.exe, SHA-1
+5cc5d3657904bf17ce0128afd58d8e0c16078247) stopped when its first 3D room
+started: "This game called display_mouse_get_x, which OpenGMK does not
+implement yet." Upstream has the same gap: at the commit this core builds
+(9e4282e, the newest on its main branch on 2026-11-30) `display_mouse_get_x`,
+`display_mouse_get_y` and `display_mouse_set` all stop with "Called
+unimplemented kernel function". That was read in its source; upstream's own
+program was not run. Patch 11 adds the three.
+
+### display_mouse_get_x and display_mouse_get_y (user-decided, 2026-11-30, chimera#700)
+
+Check that upstream lacks it too, then add `display_mouse_get_x` and its `_y`
+sibling, reading the mouse as the window's mouse functions do, and test with
+imscared to gameplay. So they are the window's place (`window_get_x/y`: 0,0
+until the game moves its window) plus the pointer in the window
+(`window_mouse_get_x/y`), which is the step's input.
+
+### display_mouse_set, and what the input means after it (not decided by the owner)
+
+Both adding this function and the rule below were chosen by the agent that
+made the change, and are for the owner to confirm.
+
+Imscared calls `display_mouse_set` in the same event, so with only the two
+functions above it stops there. The function moves the game's pointer, never
+the host's; `mouse_x`, `window_mouse_get_x` and the rest see the new place at
+once.
+
+In its Draw event imscared turns by
+`(display_mouse_get_x() - display_get_width() / 2) / 15` degrees (and the same
+for up and down), then puts the pointer back in the middle of the screen. A
+real mouse that does not move then turns nothing. The movie's pointer is a
+place in the window, not a movement, so if the next step simply used that place
+the view would turn by itself on every step (the window is at 0,0 and the
+middle of the 1280 x 720 screen is at 640,360).
+
+So in the one step after the game put the pointer somewhere, the input's
+distance from the centre of the window is how far the pointer moved from there.
+At the centre (4096, where the axes rest) it did not move; to keep turning, hold
+it away from the centre. In every other step the input is the place, as before.
+
+- From the code (no old movie was replayed): a game that never calls
+  `display_mouse_set` gets the same pointer as before, and a game that called
+  any of the three stopped there.
+- A game that puts the pointer somewhere only once sees the rule for one step,
+  then the pointer is where the input says again (on a real computer it would
+  stay).
+- **The first 3D step turns the view.** The game has not put the pointer
+  anywhere yet, so it reads the pointer's place in its 180 x 180 window, which
+  can never be the middle of the screen. Measured in imscared (its first 3D
+  step is step 540 of the movie below): the game starts at direction 0 and
+  looking level, and that step leaves the view at
+
+  | Pointer in that step | Read | Direction | Up |
+  |---|---|---|---|
+  | the centre (4096,4096), where the axes rest | 90,90 | 36.67 degrees | 18 degrees |
+  | the top left (0,0) | 0,0 | 42.67 | 24 |
+  | the bottom right (8191,8191) | 179,179 | 30.73 | 12.07 |
+
+  No place of the pointer avoids it, but a movie can turn the view back: from
+  the centre's start, 18 steps of 30 pixels right and 15 down and one of 10
+  right gave direction 0 and level, and the same picture, every pixel, as when
+  the first reads were answered 640,360 (the game's own start).
+
+### Tests
+
+`run-gate.sh`: `screenmouse` (a game that moves its window and reads the
+pointer on the screen draws what the plain game draws) and `mouselook` (a game
+that turns and puts the pointer back every step: 20 pixels off the centre for
+ten steps turns exactly the expected amount, and the centre turns nothing, each
+compared with the picture of a game whose numbers are fixed). Both compare
+native, sandbox and a savestate before every step. Broken on purpose (the
+window is not moved; the pointer is not put back), both fail.
+
+Imscared, tried by hand on Linux on 2026-12-01. Without patch 11 the native
+reference stops between steps 500 and 1000 with the issue's sentence. With it, a
+movie of 1000 steps: Enter through the text, then in the first 3D room, before
+any walking (the angles are from a copy of the native reference that also logs
+what the game reads and the view it sets; its hashes are the same):
+
+- Steps 700 to 709, 30 pixels right of the centre: the direction goes from 36.67
+  to 16.67 degrees, 2 a step, and the walls move left in the picture. It stays
+  there with the pointer at the centre. Steps 750 to 759, 30 pixels left, bring
+  it back to 36.67, and it stays there.
+- Steps 800 to 809, 15 pixels up, and 850 to 859, 15 down: the same for up and
+  down, 1 degree a step, from 18 to 28 degrees and back. The game limits this
+  angle to 80 degrees either way; these turns do not reach the limit.
+- Each time the picture after turning back is the picture before turning, every
+  pixel. The angles are sums of fractions, so between the two they can differ
+  in the last digit shown (28.000000000001 degrees at step 809), which does
+  not show in a picture.
+- Steps 900 to 914, W held: the player walks 19.5 units in all, slows down as
+  the game's friction has it and stops by step 921, before the wall.
+
+Native and sandbox have the same clock, picture and sound hashes at every tenth
+step; so has the sandbox with a savestate saved and loaded before every one of
+the 1000 steps; the last picture through chimera-run in a project is the
+sandbox's, every pixel the same. An earlier movie of 2000 steps (walking, then
+turning beside a wall) had the same hashes, every 100 steps, in native, the
+sandbox and with the state moved to a new process half way. Only the first 3D
+room was played, not the whole game.
+
+Still missing, from a search of the game's scripts: imscared also names
+`sound_3d_set_sound_distance` and `sound_3d_set_sound_position` (in the objects
+objwf, objwfhome and obj_sing), `get_string`, `message_text_font`,
+`message_background`, `message_button`, `message_input_color` and
+`show_message` (in the room passRoom), and an `action_splash_web` action. All
+are unimplemented upstream too, so the game is expected to stop where it calls
+one; none was reached, and none is a pointer function, so none was added.
+
 ## What was proved (2026-11-20)
 
 On the test game (a 320x240 room at 30 steps a second: a ball, text, shapes,

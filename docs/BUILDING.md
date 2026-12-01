@@ -71,6 +71,8 @@ keyboard, the mouse, the date, `random()` and files). Nothing else is needed.
 | save data | the files written are exported, and a game started from them carries on |
 | a file that is not a game | it is refused, with its reason, in both |
 | a function OpenGMK lacks | a game that calls `show_message` stops with "This game called show_message, which OpenGMK does not implement yet.", in both and through chimera-run |
+| the pointer on the screen | a game that moves its window and reads the pointer with `display_mouse_get_x/y` draws what the plain game draws on the route, in both and through a savestate before every step |
+| looking around with the mouse | a game that turns by how far the pointer is from the middle of the screen and puts it back with `display_mouse_set` every step turns by exactly the expected amount, and not at all with the pointer at the centre; the same in both and through a savestate before every step |
 | a game with a lot of pictures | a game of six 4096 x 4096 sprites (384 MiB) starts and runs in the sandbox, the same as native (it needs a 512 MiB texture) |
 | a game that is a zip of its folder | the game slot takes a zip: the game's .exe is found in it (in another folder and case), a sound it loads from the folder beside it is found: same in both and through savestates, and the picture shows it |
 | a zip with other .exe files | two .exe files that are not games beside the game: the game runs, the same |

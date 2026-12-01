@@ -150,7 +150,7 @@ run_wbx() { box "$wbx" "$core" "$game" "$@" 2> /dev/null; }
 run_native --frames 300 --digest-every 30 "${route[@]}" > "$work/n.out"
 run_wbx --frames 300 --digest-every 30 "${route[@]}" > "$work/w.out"
 
-tests=(equal repeat stall rerecord session input settings clock sound save pokes refusal unimplemented bigpics ownfiles zipchoice zipnogame standin nolibrary extunused extcalled extstandin engine)
+tests=(equal repeat stall rerecord session input settings clock sound save pokes refusal unimplemented screenmouse mouselook bigpics ownfiles zipchoice zipnogame standin nolibrary extunused extcalled extstandin engine)
 for t in "${tests[@]}"; do
 	if [ "$breaking" = 1 ]; then BREAK="$t"; else BREAK=""; fi
 	case "$t" in
@@ -281,6 +281,64 @@ for t in "${tests[@]}"; do
 		[ "$out_n" -ge 1 ] && [ "$out_w" -ge 1 ] && { [ -z "$out_e" ] || [ "$out_e" = "1/1" ]; } && ok=1
 		verdict unimplemented "$ok" "a game that calls show_message, which OpenGMK lacks, gets a sentence naming it" \
 			"native $out_n, sandbox $out_w${out_e:+, chimera-run $out_e}"
+		;;
+	# ------------------------------------------------ the pointer on the screen
+	screenmouse)
+		# A game that moves its window to (100, 50) and reads the pointer on the
+		# screen with display_mouse_get_x/y, taking the window's place off again
+		# (imscared reads it, and stopped with "This game called
+		# display_mouse_get_x, which OpenGMK does not implement yet", Chimera
+		# issue 700). It draws what the plain
+		# game draws on the route, in both and through a savestate before every
+		# step, and does not stop. When the test is being broken the game leaves
+		# its window where it was, so its square lands elsewhere.
+		mgame="$build/content/screenmouse.exe"
+		if [ "$breaking" = 1 ]; then "$mkgame" "$mgame" screenmouse:still > /dev/null; else "$mkgame" "$mgame" screenmouse > /dev/null; fi
+		"$native" "$mgame" --frames 300 --digest-every 30 "${route[@]}" > "$work/screenmouse.n" 2> "$work/screenmouse.n.err"
+		box "$wbx" "$core" "$mgame" --frames 300 --digest-every 30 "${route[@]}" > "$work/screenmouse.w" 2> "$work/screenmouse.w.err"
+		box "$wbx" "$core" "$mgame" --frames 300 --digest-every 30 "${route[@]}" --rerecord > "$work/screenmouse.r" 2> /dev/null
+		n="$(digest "$work/screenmouse.n" | wc -l)"
+		said="$(cat "$work"/screenmouse.*.err | grep -c -E "does not implement|panicked")"
+		ok=0
+		[ "$n" = 11 ] && [ "$said" = 0 ] && diff <(digest "$work/screenmouse.n") <(digest "$work/n.out") > /dev/null &&
+			diff <(digest "$work/screenmouse.n") <(digest "$work/screenmouse.w") > /dev/null &&
+			diff <(digest "$work/screenmouse.n") <(digest "$work/screenmouse.r") > /dev/null && ok=1
+		verdict screenmouse "$ok" "a game that reads the pointer on the screen draws what the plain game draws, the same in both and through savestates" \
+			"$n digests; stopped or panicked: $said"
+		;;
+	mouselook)
+		# A game that looks around with the mouse as imscared does: every step it
+		# turns by how far the pointer is from the middle of the screen, then
+		# puts the pointer back there with display_mouse_set (issue 700). Its
+		# window is 320 pixels wide, so 4608 is 20 pixels right of its centre,
+		# which turns px by 2 a step: ten steps of it turn px from 160 to 180,
+		# and a pointer at the centre does not turn it. The last picture must be
+		# that of a game whose numbers are fixed; native,
+		# sandbox and a savestate before every step must agree. When the test is
+		# being broken the game never puts the pointer back.
+		lgame="$build/content/mouselook.exe"
+		if [ "$breaking" = 1 ]; then "$mkgame" "$lgame" mouselook:noput > /dev/null; else "$mkgame" "$lgame" mouselook > /dev/null; fi
+		turn=(--mouse 50:4608:4096 --mouse 60:4096:4096)
+		last() { digest "$1" | tail -1 | awk '{print $3}'; }
+		"$native" "$lgame" --frames 100 --digest-every 10 "${turn[@]}" > "$work/mouselook.n" 2> "$work/mouselook.n.err"
+		box "$wbx" "$core" "$lgame" --frames 100 --digest-every 10 "${turn[@]}" > "$work/mouselook.w" 2> "$work/mouselook.w.err"
+		box "$wbx" "$core" "$lgame" --frames 100 --digest-every 10 "${turn[@]}" --rerecord > "$work/mouselook.r" 2> /dev/null
+		"$native" "$lgame" --frames 100 > "$work/mouselook.still" 2> /dev/null
+		"$mkgame" "$build/content/mouselook-ref.exe" mouselook:ref:180 > /dev/null
+		"$native" "$build/content/mouselook-ref.exe" --frames 100 > "$work/mouselook.ref180" 2> /dev/null
+		"$mkgame" "$build/content/mouselook-ref.exe" mouselook:ref:160 > /dev/null
+		"$native" "$build/content/mouselook-ref.exe" --frames 100 > "$work/mouselook.ref160" 2> /dev/null
+		n="$(digest "$work/mouselook.n" | wc -l)"
+		said="$(cat "$work"/mouselook.*.err | grep -c -E "does not implement|panicked")"
+		turned=0; [ "$(last "$work/mouselook.n")" = "$(last "$work/mouselook.ref180")" ] && turned=1
+		still=0; [ "$(last "$work/mouselook.still")" = "$(last "$work/mouselook.ref160")" ] && still=1
+		ok=0
+		[ "$n" = 11 ] && [ "$said" = 0 ] && [ "$turned" = 1 ] && [ "$still" = 1 ] &&
+			[ "$(last "$work/mouselook.ref180")" != "$(last "$work/mouselook.ref160")" ] &&
+			diff <(digest "$work/mouselook.n") <(digest "$work/mouselook.w") > /dev/null &&
+			diff <(digest "$work/mouselook.n") <(digest "$work/mouselook.r") > /dev/null && ok=1
+		verdict mouselook "$ok" "a game that looks around with display_mouse_set turns by the pointer's distance from the centre, the same in both and through savestates" \
+			"$n digests; turned as expected: $turned; still at the centre: $still; stopped or panicked: $said"
 		;;
 	# ------------------------------------------------ a game with a lot of pictures
 	bigpics)
