@@ -347,12 +347,14 @@ for t in "${tests[@]}"; do
 		# pictures it is made from, did not fit in the 1024 MiB the package had for
 		# memory mapped by the game ("Failed to allocate texture on GPU! (OpenGL
 		# code 1285)", issue 646). It must start and run, the same as the native
-		# run. When the test is being broken, the sandbox is given the 1024 MiB
-		# again.
+		# run. When the test is being broken, the sandbox is given 512 MiB: the
+		# texture alone is that big, and the area holds other things too, so it
+		# cannot be made. (1024 MiB, the size that failed in issue 646, is now
+		# enough for this game; 768 MiB and 512 MiB are not, 2026-12-01.)
 		pgame="$build/content/bigpics.exe"
 		"$mkgame" "$pgame" bigpics > /dev/null
 		"$native" "$pgame" --frames 30 --digest-every 10 > "$work/bigpics.n" 2> /dev/null
-		if [ "$breaking" = 1 ]; then export RUN_WBX_MMAP_MIB=1024; fi
+		if [ "$breaking" = 1 ]; then export RUN_WBX_MMAP_MIB=512; fi
 		box "$wbx" "$core" "$pgame" --frames 30 --digest-every 10 > "$work/bigpics.w" 2> "$work/bigpics.w.err"
 		unset RUN_WBX_MMAP_MIB
 		n="$(digest "$work/bigpics.n" | wc -l)"

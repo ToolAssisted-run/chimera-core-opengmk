@@ -235,10 +235,14 @@ What was seen (Linux, through `run-wbx`, the sandbox's own memory):
 
 Test: `run-gate.sh` makes a game of six sprites of 4096 x 4096 pixels
 (`mkgame OUT.exe bigpics`), runs it natively and in the sandbox and compares
-the pictures. Before the change it stops with the error above (checked by
-giving the sandbox 1024 MiB again, which is what `-b` does); after it, both
-agree. Not tried: the Windows build of the package, and a real card (the core
-never uses one).
+the pictures. Before the change it stopped with the error above (checked by
+giving the sandbox 1024 MiB again, which is what `-b` did until 2026-12-01);
+after it, both agree. On 2026-12-01 the test game ran with 1024 MiB, so `-b`
+no longer broke this test; it failed to make its texture with 768 MiB and with
+512 MiB. Why 1024 MiB is now enough was not looked into. `-b` now gives 512 MiB:
+the texture alone is 512 MiB and the area holds other things too, so it cannot
+be made however little else is there. Not tried: the Windows build of the
+package, and a real card (the core never uses one).
 
 ## Speed on a real game (2026-11-27, issue 665)
 
