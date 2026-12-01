@@ -410,10 +410,14 @@ imscared to gameplay. So they are the window's place (`window_get_x/y`: 0,0
 until the game moves its window) plus the pointer in the window
 (`window_mouse_get_x/y`), which is the step's input.
 
-### display_mouse_set, and what the input means after it (not decided by the owner)
+### display_mouse_set, and what the input means after it (user-decided, 2026-12-01, chimera#700)
 
-Both adding this function and the rule below were chosen by the agent that
-made the change, and are for the owner to confirm.
+Both adding this function and the rule below were first chosen by the agent
+that made the change. The owner was then shown the rule, the turned view it
+gives in the first 3D step (below) and the other choices, and decided to keep
+the rule. The other choices were placing game windows in the middle of the
+screen as well, using how far the input moved since the last step, and
+leaving the function out.
 
 Imscared calls `display_mouse_set` in the same event, so with only the two
 functions above it stops there. The function moves the game's pointer, never
