@@ -150,7 +150,7 @@ run_wbx() { box "$wbx" "$core" "$game" "$@" 2> /dev/null; }
 run_native --frames 300 --digest-every 30 "${route[@]}" > "$work/n.out"
 run_wbx --frames 300 --digest-every 30 "${route[@]}" > "$work/w.out"
 
-tests=(equal longroute repeat stall rerecord session input settings clock sound save pokes refusal unimplemented screenmouse mouselook bigpics ownfiles zipchoice zipnogame standin nolibrary extunused extcalled extstandin highscore fog adpcm engine)
+tests=(equal longroute repeat stall rerecord session input settings clock sound save pokes refusal unimplemented screenmouse mouselook bigpics ownfiles zipchoice zipnogame standin nolibrary extunused extcalled extstandin highscore fog adpcm included engine)
 for t in "${tests[@]}"; do
 	if [ "$breaking" = 1 ]; then BREAK="$t"; else BREAK=""; fi
 	case "$t" in
@@ -683,6 +683,35 @@ for t in "${tests[@]}"; do
 			detail="$detail$ch: peak ${peak:-none}, $(digest "$work/adpcm-$ch.n" | tail -1 | grep -o 'audio=[0-9a-f]*'), refused $said; "
 		done
 		verdict adpcm "$ok" "Microsoft ADPCM sounds play as the samples they hold, mono and stereo, the same in both and through savestates" "$detail"
+		;;
+	# ------------------------------------------------ a game's included files
+	included)
+		# Sonic.EXE Nightmare Beginning (Last Update) did not start: "failed to
+		# extract included files" (Chimera issue 712). A GameMaker game can carry
+		# files that are put in its folder or the temporary folder when it starts;
+		# upstream wrote them to the disk. A game carrying three (hello.txt for its
+		# folder, temp.txt for the temporary folder, never.txt for nowhere) and
+		# reading them at its tenth step must draw what a game that adds the same
+		# numbers without them draws, in the native reference, the sandbox and
+		# through a savestate before every step, and they are not its save data.
+		# When the test is being broken none of the three is put anywhere.
+		igame="$build/content/included.exe"
+		if [ "$breaking" = 1 ]; then "$mkgame" "$igame" included:none > /dev/null; else "$mkgame" "$igame" included > /dev/null; fi
+		"$mkgame" "$build/content/included-ref.exe" included:ref > /dev/null
+		rm -f "$work/included-n.zip"
+		"$native" "$igame" --frames 60 --digest-every 10 --export-save "$work/included-n.zip" > "$work/included.n" 2> "$work/included.n.err"
+		box "$wbx" "$core" "$igame" --frames 60 --digest-every 10 > "$work/included.w" 2> "$work/included.w.err"
+		box "$wbx" "$core" "$igame" --frames 60 --digest-every 10 --rerecord > "$work/included.r" 2> /dev/null
+		"$native" "$build/content/included-ref.exe" --frames 60 --digest-every 10 > "$work/included.ref" 2> /dev/null
+		said="$(cat "$work"/included.*.err | grep -c -E "panicked|failed to extract|does not implement")"
+		saves="$(grep -c '^save ' "$work/included.n")"
+		ok=0
+		[ "$(digest "$work/included.n" | wc -l)" = 7 ] && [ "$said" = 0 ] && [ "$saves" = 0 ] &&
+			diff <(digest "$work/included.n") <(digest "$work/included.ref") > /dev/null &&
+			diff <(digest "$work/included.n") <(digest "$work/included.w") > /dev/null &&
+			diff <(digest "$work/included.n") <(digest "$work/included.r") > /dev/null && ok=1
+		verdict included "$ok" "a game's included files are in its folder and the temporary folder, in memory, the same in both and through savestates" \
+			"$(digest "$work/included.n" | wc -l) digests; save files $saves; stopped or panicked: $said"
 		;;
 	# ------------------------------------------------ the package, through the engine
 	engine)

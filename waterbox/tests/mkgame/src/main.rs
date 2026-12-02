@@ -14,7 +14,9 @@ use byteorder::{WriteBytesExt, LE};
 use flate2::{write::ZlibEncoder, Compression};
 use gm8exe::{
     asset::{
-        code_action::PARAM_COUNT, object::Object, room, room::Room, sound::SoundFX, Asset, CodeAction, PascalString,
+        code_action::PARAM_COUNT,
+        included_file::{ExportSetting, IncludedFile},
+        object::Object, room, room::Room, sound::SoundFX, Asset, CodeAction, PascalString,
         sprite::{CollisionMap, Frame},
         Sound, SoundKind, Sprite,
     },
@@ -558,6 +560,20 @@ fn data_block(calls: &Option<String>) -> Vec<u8> {
                 ),
             };
         }
+        // "included": at its tenth step the game reads the files it carries (7 from
+        // hello.txt in its folder, times 1000, and 3 from temp.txt in the temporary
+        // folder, times 100, into the score; 50000 more if never.txt, which is not
+        // put anywhere, is found). "included:ref" adds the 7300 without any file.
+        Some(["included", rest @ ..]) => {
+            step += if rest == ["ref"] {
+                "if (ang == 40) score += 7300;\n"
+            } else {
+                "if (ang == 40) {\n\
+                 if (file_exists(working_directory + \"\\hello.txt\")) { f = file_text_open_read(working_directory + \"\\hello.txt\"); score += 1000 * file_text_read_real(f); file_text_close(f); }\n\
+                 if (file_exists(temp_directory + \"\\temp.txt\")) { f = file_text_open_read(temp_directory + \"\\temp.txt\"); score += 100 * file_text_read_real(f); file_text_close(f); }\n\
+                 if (file_exists(working_directory + \"\\never.txt\")) score += 50000;\n}\n"
+            };
+        }
         // loads a sound from a file that sat beside the game, in another case, and
         // adds 1000 to the score if that worked (sound_add answers -1 if not)
         Some(["ownfiles"]) => {
@@ -613,7 +629,37 @@ fn data_block(calls: &Option<String>) -> Vec<u8> {
     list(&mut d, 800, &[chunk(&room)]);
     d.write_i32::<LE>(100001).unwrap(); // last instance id
     d.write_i32::<LE>(10000000).unwrap(); // last tile id
-    list(&mut d, 800, &[]); // included files
+    // "included": three files the game carries, put in its folder, in the temporary
+    // folder and nowhere when it starts ("included:none": nowhere, all three)
+    let included: Vec<Vec<u8>> = match call.as_deref() {
+        Some(["included", rest @ ..]) if rest != ["ref"] => {
+            let none = rest == ["none"];
+            [("hello.txt", "7", ExportSetting::GameFolder), ("temp.txt", "3", ExportSetting::TempFolder), ("never.txt", "1", ExportSetting::NoExport)]
+                .into_iter()
+                .map(|(name, text, export)| {
+                    // deflated as the other assets, but with no flag that it exists in front
+                    let mut raw = Vec::new();
+                    IncludedFile {
+                        file_name: pas(name),
+                        source_path: pas(&format!("C:\\game\\{name}")),
+                        data_exists: true,
+                        source_length: text.len(),
+                        stored_in_gmk: true,
+                        embedded_data: Some(text.as_bytes().to_vec().into_boxed_slice()),
+                        export_settings: if none { ExportSetting::NoExport } else { export },
+                        overwrite_file: false,
+                        free_memory: true,
+                        remove_at_end: true,
+                    }
+                    .serialize_exe(&mut raw, VERSION)
+                    .unwrap();
+                    zlib(&raw)
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    list(&mut d, 800, &included); // included files
     d.write_u32::<LE>(800).unwrap(); // help dialog
     let h = help();
     d.write_u32::<LE>(h.len() as u32).unwrap();
@@ -697,6 +743,7 @@ fn main() {
     // around with it (see data_block).
     // "highscore" has it keep GameMaker 8's highscore list (see data_block).
     // "fog" has it draw under d3d fog (see data_block).
+    // "included" has it carry files of its own (see data_block).
     // "adpcm:mono", "adpcm:stereo" give it its tone as a Microsoft ADPCM file, and
     // "adpcm:ref:mono", "adpcm:ref:stereo" as what that must decode to (see game_tone).
     let calls = args.next();

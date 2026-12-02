@@ -706,6 +706,62 @@ Test: `longroute` (BUILDING.md), a route of 1,100 mouse moves, native against
 sandbox. With the old runner it fails (the runner stops); broken on purpose (a
 different route in the sandbox) it fails.
 
+## A game's included files (2026-12-02, chimera#712)
+
+Sonic.EXE Nightmare Beginning (Last Update), Game Jolt's build
+`nb-2017-last-update.zip` (`Nightmare Beginning (Last Update).exe`, SHA-1
+9d7d316e2ed40f9efe4349f56affb580bb5fde95), did not start: "failed to extract
+included files: Os { code: 2, kind: NotFound ... }". The 2017 version of issue
+646 starts.
+
+A GameMaker game can carry files inside its `.exe` ("included files") that the
+runner puts in the game's folder, the temporary folder or a folder the game
+names when it starts. This version carries one, `NB_TheUprising.wmv` (50,206,279
+bytes, for the game's folder, freed from memory once put there). Upstream writes
+each such file to the disk with `std::fs::write` and stops if it cannot. In the
+sandbox there is no disk to write to; the native reference tried to write
+`/NB_TheUprising.wmv` on the host and was refused.
+
+Upstream's own program gets past that step: run on the game's folder under
+Xvfb it wrote the file into that folder (50,206,279 bytes) and only then stopped,
+at its window (first "Unsupported", for a library the test machine lacked; with
+it installed, "upgrade your drivers Thanks": it needs GLX_EXT_swap_control,
+which Xvfb with Mesa does not offer). Whether it then starts was not seen.
+
+The owner's decision (user-decided, 2026-12-02): "Keep in memory only." With it:
+the native reference must not write an included file on the host either, and
+nothing is added for `splash_show_video`.
+
+- Patch 0015 puts an included file into the machine's memory instead of on a
+  disk: the game finds it by its name, in its folder or the temporary folder
+  (or the folder it named), with any of its file functions, as it finds the
+  files of a game given as a zip (see "A game given as a zip"). It is read
+  only, never part of the save data, and kept in savestates; nothing is
+  written to the host, by the sandbox or by the native reference. The game's
+  own `export_include_file` and `export_include_file_location` do the same.
+  "Remove at the end" has nothing left to do, and "overwrite" is decided
+  against what is in memory only.
+- Not added: `splash_show_video`. This game plays the file with GameMaker's
+  "Show Video" action in its room "Uprising", which it reaches later in the
+  game; OpenGMK has not implemented that (upstream neither), so the game
+  stops there with "This game called splash_show_video, which OpenGMK does not
+  implement yet."
+
+Test: `included` (BUILDING.md). On the core before patch 0015 it fails (the
+game does not start); broken on purpose (no file put anywhere) it fails.
+
+Sonic.EXE Nightmare Beginning (Last Update) with patch 0015, tried on Linux as
+the zip from Game Jolt: it starts and reaches its language menu ("SELECT YOUR
+LANGUAGE") by step 1500. The native reference and the sandbox give the same
+hashes every 100 steps over 1,500 steps, and so do a savestate saved and loaded
+before every one of 400 steps and the state moved to a new process at step 500
+of 1,000; `chimera-run` plays 300 steps of a project made from the zip. The
+native reference's temporary folder holds no file afterwards. The game also
+carries the GameMaker extension "GM Windows Dialogs", whose library the core
+cannot run: its functions are passed over at the start (the log says so), and
+the game stops with the sentence naming it if it calls one. Not tried: playing
+past the menu, the room with the video, Windows.
+
 ## What was proved (2026-11-20)
 
 On the test game (a 320x240 room at 30 steps a second: a ball, text, shapes,

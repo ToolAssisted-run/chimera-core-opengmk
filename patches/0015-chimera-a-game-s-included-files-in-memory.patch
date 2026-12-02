@@ -1,0 +1,37 @@
+diff --git a/gm8emulator/src/game/includedfile.rs b/gm8emulator/src/game/includedfile.rs
+index 949d440..a2a075f 100644
+--- a/gm8emulator/src/game/includedfile.rs
++++ b/gm8emulator/src/game/includedfile.rs
+@@ -37,8 +37,13 @@ impl IncludedFile {
+ 
+     pub fn export_to(&mut self, path: &Path) -> std::io::Result<()> {
+         if let Some(data) = self.data.as_ref() {
+-            if self.overwrite || !path.exists() {
+-                std::fs::write(path, &data)?;
++            // Chimera's core: the file goes into the machine's memory, where the
++            // game's own file functions find it by this name (read only, never
++            // in the save data), and nothing is written to a disk (Chimera
++            // issue 712: a game's included file stopped it from starting)
++            let name = path.to_string_lossy();
++            if self.overwrite || !crate::memfs::in_memory(name.as_ref()) {
++                crate::memfs::put_asset(name.as_ref(), data.to_vec());
+             }
+             if self.free_after_export {
+                 self.data = None;
+diff --git a/gm8emulator/src/memfs.rs b/gm8emulator/src/memfs.rs
+index 5b27447..ab95cd2 100644
+--- a/gm8emulator/src/memfs.rs
++++ b/gm8emulator/src/memfs.rs
+@@ -66,6 +66,12 @@ pub fn put_asset(path: &str, contents: Vec<u8>) {
+     assets().insert(asset_key(path), contents);
+ }
+ 
++/// Whether the game wrote the file, or it is one of its own files: what is in the
++/// machine, without looking at the host's files.
++pub fn in_memory(path: &str) -> bool {
++    files().contains_key(&key(path)) || assets().contains_key(&asset_key(path))
++}
++
+ /// A file the project brought: one of the game's own files, else a mounted one.
+ fn mounted(path: &str) -> io::Result<Vec<u8>> {
+     match assets().get(&asset_key(path)) {
