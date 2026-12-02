@@ -1,0 +1,24 @@
+diff --git a/gm8emulator/src/render/opengl.rs b/gm8emulator/src/render/opengl.rs
+index 179c8cf..4b4bba2 100644
+--- a/gm8emulator/src/render/opengl.rs
++++ b/gm8emulator/src/render/opengl.rs
+@@ -80,6 +80,11 @@ struct RenderState {
+     fog_enabled: GLBool,
+     fog_begin: f32,
+     fog_end: f32,
++    // The shader's block is std140, where a vec4 starts on a multiple of 16
++    // bytes: fog_colour is at 576 there. Without this it was at 564, and the
++    // shader read the fog's colour as (its alpha, 0, 0): red fog in every game
++    // that turns fog on (Chimera issue 713).
++    fog_colour_padding: [u32; 3],
+     fog_colour: [f32; 4],
+     // end of shader stuff
+     end_of_uniform: (),
+@@ -128,6 +133,7 @@ impl Default for RenderState {
+                 padding: 0,
+             }; 8],
+             viewproj_matrix: identity_matrix.clone(),
++            fog_colour_padding: [0; 3],
+             fog_colour: [0.0; 4],
+             end_of_uniform: (),
+         }

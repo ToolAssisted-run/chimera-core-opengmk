@@ -588,6 +588,51 @@ the issue):
   `show_message`, `show_menu`, `show_info` and `get_integer`. Not tried: a whole
   game, a run that sets a record, Windows.
 
+## Fog drawn red (2026-12-02, chimera#713)
+
+imscared showed its rooms under a red haze that the real game does not have
+(issue 713). The game calls `d3d_set_fog(true, c_black, 0, 100)` in most rooms
+(and `c_white` in one): fog that darkens what is far away. The core drew it red.
+
+The cause is upstream's renderer, not llvmpipe. The renderer passes its state to
+the shaders in one block of memory (`RenderState` in `render/opengl.rs`), which
+the shaders read with the GLSL `std140` layout. In `std140` a `vec4` starts on a
+multiple of 16 bytes, so the shader reads `fog_colour` at byte 576; Rust put it
+at byte 564, right after `fog_end`, and uploaded 580 bytes. The shader read the
+fog's colour as (the colour's alpha, which is 1, then two numbers past the end
+of the data, 0): pure red, in every game that turns fog on, on any OpenGL.
+
+The owner's decision (user-decided, 2026-12-02), for the fog and for the
+Microsoft ADPCM sounds: "Fix both in the core." The whole block was to be
+checked, not only the fog.
+
+- The whole block was checked: the shaders compiled with Mesa (the container's
+  Mesa 25.2.8 through EGL; `std140` offsets are fixed by the OpenGL
+  specification) report every member's offset, and Rust's `repr(C)` offsets
+  were printed beside them. Every member matches (the matrices at 0 and 64, the
+  eight lights at 128 with 48 bytes each, the ambient colour at 512, the seven
+  flags from 528 to 552, the fog's start and end at 556 and 560) except
+  `fog_colour`. The block is 592 bytes.
+- Patch 0013 puts 12 bytes of padding before `fog_colour`, so it is at 576 and
+  the upload is 592 bytes.
+- Old movies play the same game, but every game that turns fog on now draws
+  different pictures: a movie recorded with the older core shows other pictures
+  from the first fogged step. The game's own state does not change.
+- Upstream has the same bug, in the same code; its own program could not be run
+  here to show it (see "GameMaker 8's highscore list").
+
+Test: `fog` (BUILDING.md): a game draws white shapes and text under fog of
+`c_aqua` that covers all of them, and must draw exactly what the same game draws
+in `c_aqua` with no fog, in the native reference, the sandbox and through a
+savestate before every step. On the core before patch 0013 it fails (its
+picture is not the unfogged one); broken on purpose (fog of `c_lime`) it fails.
+
+imscared, tried on Linux with the issue's own project and movie (5,862 steps):
+before patch 0013 its pictures at steps 1999 to 5749 average about 200 red, 45
+green and 40 blue (a room behind red fog); with it about 45 to 80 in all three,
+walls fading into black. At steps 999, 1999, 2499, 2999, 3999, 4999 and 5749
+the native reference's picture is the one Chimera's engine draws from the
+project in the sandbox (`chimera-run`), every pixel, before and after.
 
 ## What was proved (2026-11-20)
 

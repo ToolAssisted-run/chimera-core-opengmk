@@ -150,7 +150,7 @@ run_wbx() { box "$wbx" "$core" "$game" "$@" 2> /dev/null; }
 run_native --frames 300 --digest-every 30 "${route[@]}" > "$work/n.out"
 run_wbx --frames 300 --digest-every 30 "${route[@]}" > "$work/w.out"
 
-tests=(equal repeat stall rerecord session input settings clock sound save pokes refusal unimplemented screenmouse mouselook bigpics ownfiles zipchoice zipnogame standin nolibrary extunused extcalled extstandin highscore engine)
+tests=(equal repeat stall rerecord session input settings clock sound save pokes refusal unimplemented screenmouse mouselook bigpics ownfiles zipchoice zipnogame standin nolibrary extunused extcalled extstandin highscore fog engine)
 for t in "${tests[@]}"; do
 	if [ "$breaking" = 1 ]; then BREAK="$t"; else BREAK=""; fi
 	case "$t" in
@@ -617,6 +617,29 @@ for t in "${tests[@]}"; do
 			[ "$(last "$work/highscore2.n")" != "$(last "$work/highscore.n")" ] && ok=1
 		verdict highscore "$ok" "a game's highscore list keeps GameMaker 8's order, the same in both and through savestates, and carries on in its save data" \
 			"second session: $(scores "$work/highscore-n2.zip"); stopped or panicked: $said"
+		;;
+	# ------------------------------------------------ fog
+	fog)
+		# imscared fogs its rooms black with d3d_set_fog and they showed red
+		# (Chimera issue 713): upstream's renderer put the fog's colour 12 bytes
+		# before the place the shader reads it from. A game that draws white shapes
+		# and text under fog of c_aqua that covers them all must draw what the same
+		# game draws in c_aqua with no fog, every tenth step, in the native
+		# reference, the sandbox and through a savestate before every step. When
+		# the test is being broken the fog is c_lime.
+		fgame="$build/content/fog.exe"
+		if [ "$breaking" = 1 ]; then "$mkgame" "$fgame" fog:other > /dev/null; else "$mkgame" "$fgame" fog > /dev/null; fi
+		"$mkgame" "$build/content/fog-ref.exe" fog:ref > /dev/null
+		"$native" "$fgame" --frames 60 --digest-every 10 > "$work/fog.n" 2> /dev/null
+		box "$wbx" "$core" "$fgame" --frames 60 --digest-every 10 > "$work/fog.w" 2> /dev/null
+		box "$wbx" "$core" "$fgame" --frames 60 --digest-every 10 --rerecord > "$work/fog.r" 2> /dev/null
+		"$native" "$build/content/fog-ref.exe" --frames 60 --digest-every 10 > "$work/fog.ref" 2> /dev/null
+		ok=0
+		[ "$(digest "$work/fog.n" | wc -l)" = 7 ] && diff <(digest "$work/fog.n") <(digest "$work/fog.ref") > /dev/null &&
+			diff <(digest "$work/fog.n") <(digest "$work/fog.w") > /dev/null &&
+			diff <(digest "$work/fog.n") <(digest "$work/fog.r") > /dev/null && ok=1
+		verdict fog "$ok" "a game that draws under fog draws in the fog's colour, the same in both and through savestates" \
+			"$(digest "$work/fog.n" | wc -l) digests, the last picture $(digest "$work/fog.n" | tail -1 | awk '{print $3}'), unfogged in c_aqua $(digest "$work/fog.ref" | tail -1 | awk '{print $3}')"
 		;;
 	# ------------------------------------------------ the package, through the engine
 	engine)

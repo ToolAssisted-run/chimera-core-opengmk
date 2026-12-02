@@ -394,6 +394,20 @@ fn data_block(calls: &Option<String>) -> Vec<u8> {
             step += "if (highscore_value(0) != 0 || highscore_value(11) != 0) highscore_add(\"BAD\", 999);\n";
             draw += "var hs, i; hs = \"hs\"; for (i = 1; i <= 10; i += 1) hs += \" \" + string(highscore_value(i)); draw_text(8, 56, hs);\n";
         }
+        // "fog": a white rectangle, circle and text drawn under d3d fog of c_aqua
+        // that covers everything, so every pixel drawn must be the fog's colour;
+        // "fog:ref" draws them in c_aqua with no fog: the two pictures must be the
+        // same. "fog:other" fogs them c_lime (how the test is broken).
+        Some(["fog", rest @ ..]) => {
+            let shapes = "draw_set_color(c_white); draw_rectangle(40, 80, 280, 200, false); draw_circle(x, y, 20, false); draw_text(8, 8, \"fog \" + string(score));\n";
+            draw = match rest {
+                ["ref"] => shapes.replace("c_white", "c_aqua"),
+                _ => format!(
+                    "d3d_set_fog(true, {}, -10000001, -10000000);\n{shapes}d3d_set_fog(false, 0, 0, 0);\n",
+                    if rest == ["other"] { "c_lime" } else { "c_aqua" }
+                ),
+            };
+        }
         // loads a sound from a file that sat beside the game, in another case, and
         // adds 1000 to the score if that worked (sound_add answers -1 if not)
         Some(["ownfiles"]) => {
@@ -532,6 +546,7 @@ fn main() {
     // "screenmouse" has it read the pointer on the screen, and "mouselook" look
     // around with it (see data_block).
     // "highscore" has it keep GameMaker 8's highscore list (see data_block).
+    // "fog" has it draw under d3d fog (see data_block).
     let calls = args.next();
     let mut exe = vec![0u8; 3_800_004];
     // MZ, and a PE header with one section
