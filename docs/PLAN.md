@@ -728,9 +728,10 @@ at its window (first "Unsupported", for a library the test machine lacked; with
 it installed, "upgrade your drivers Thanks": it needs GLX_EXT_swap_control,
 which Xvfb with Mesa does not offer). Whether it then starts was not seen.
 
-The owner's decision (user-decided, 2026-12-02): "Keep in memory only." With it:
-the native reference must not write an included file on the host either, and
-nothing is added for `splash_show_video`.
+The owner's decision (user-decided, 2026-12-02): "Keep in memory only.", the
+choice that adds nothing for `splash_show_video`. That the native reference
+must not write an included file on the host either was the contributor's
+choice.
 
 - Patch 0015 puts an included file into the machine's memory instead of on a
   disk: the game finds it by its name, in its folder or the temporary folder
