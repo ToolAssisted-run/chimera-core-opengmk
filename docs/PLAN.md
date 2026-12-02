@@ -691,6 +691,21 @@ step 5185, for 43 steps, the length of the file. The pictures at the seven
 steps the fog was checked at are the same as with the fog fix alone, native and
 through `chimera-run`.
 
+## Long routes in the sandbox's runner (2026-12-02, chimera#713)
+
+`run-wbx`, the runner the test script plays the sandbox with, kept the input
+changes of a route (`--press`, `--release`, `--mouse`, `--poke`) in a fixed array
+of 1024 on its stack and the screenshots in one of 256, and did not check either.
+Issue 713's movie, given as options, has about 2,100 changes: the runner wrote
+past the array, its sandbox run went another way from step 3,300 on, and it
+stopped with "stack smashing detected". The core was not at fault (the same
+movie through Chimera's engine, `chimera-run`, gives the native reference's
+pictures). The arrays now have room for every option the command line holds.
+
+Test: `longroute` (BUILDING.md), a route of 1,100 mouse moves, native against
+sandbox. With the old runner it fails (the runner stops); broken on purpose (a
+different route in the sandbox) it fails.
+
 ## What was proved (2026-11-20)
 
 On the test game (a 320x240 room at 30 steps a second: a ball, text, shapes,

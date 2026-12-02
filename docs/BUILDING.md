@@ -60,6 +60,7 @@ keyboard, the mouse, the date, `random()` and files). Nothing else is needed.
 | Test | What it compares or checks |
 |---|---|
 | native == sandbox | clock, picture and sound hashes every 30 steps of 300, on a route with keys and the mouse |
+| a long route | a route of 1,100 input changes (a mouse move every step) gives the native reference's digests in the sandbox: `run-wbx` takes as many changes as the command line holds |
 | native twice | the same route lands the same |
 | the host stalling | 700 ms stalls of the host change nothing |
 | a savestate every step | a state saved and loaded before every step changes nothing |

@@ -150,7 +150,7 @@ run_wbx() { box "$wbx" "$core" "$game" "$@" 2> /dev/null; }
 run_native --frames 300 --digest-every 30 "${route[@]}" > "$work/n.out"
 run_wbx --frames 300 --digest-every 30 "${route[@]}" > "$work/w.out"
 
-tests=(equal repeat stall rerecord session input settings clock sound save pokes refusal unimplemented screenmouse mouselook bigpics ownfiles zipchoice zipnogame standin nolibrary extunused extcalled extstandin highscore fog adpcm engine)
+tests=(equal longroute repeat stall rerecord session input settings clock sound save pokes refusal unimplemented screenmouse mouselook bigpics ownfiles zipchoice zipnogame standin nolibrary extunused extcalled extstandin highscore fog adpcm engine)
 for t in "${tests[@]}"; do
 	if [ "$breaking" = 1 ]; then BREAK="$t"; else BREAK=""; fi
 	case "$t" in
@@ -161,6 +161,20 @@ for t in "${tests[@]}"; do
 		pictures="$(digest "$work/n.out" | awk '/^frame /{print $4}' | sort -u | wc -l)"
 		ok=0; [ "$n" = 11 ] && diff <(digest "$work/n.out") <(digest "$work/w2.out") > /dev/null && ok=1
 		verdict equal "$ok" "native == sandbox" "300 steps, clock, picture and sound every 30; $pictures different pictures in 10"
+		;;
+	# ------------------------------------------------ a long route through the runner
+	longroute)
+		# A route of more than 1024 input changes (a mouse move every step for
+		# 1,100 steps): run-wbx kept them in a fixed array of 1024 and overran its
+		# stack ("stack smashing detected") on the issue 713 movie, after the
+		# sandbox's pictures had gone wrong. The sandbox must give the native
+		# reference's digests.
+		long=(); for ((f = 0; f < 1100; f++)); do long+=(--mouse "$f:$(( (f * 37) % 8192 )):$(( (f * 91) % 8192 ))"); done
+		run_native --frames 1100 --digest-every 100 "${long[@]}" > "$work/long.n"
+		run_wbx --frames 1100 --digest-every 100 "${long[@]}" $(sabotage longroute) > "$work/long.w"
+		ok=0
+		[ "$(digest "$work/long.n" | wc -l)" = 12 ] && diff <(digest "$work/long.n") <(digest "$work/long.w") > /dev/null && ok=1
+		verdict longroute "$ok" "a route of 1,100 input changes plays the same in the sandbox as natively" "$(digest "$work/long.w" | wc -l) digests from the sandbox"
 		;;
 	# ------------------------------------------------ two runs are one run
 	repeat)

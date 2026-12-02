@@ -301,10 +301,13 @@ int main(int argc, char **argv)
 	int rerecord = 0, session = 0;
 	const char *stateOut = NULL;
 	const char *exportSave = NULL;
-	change changes[1024];
+	/* as many as the options can name: each takes two arguments (a route of
+	 * more than 1024 changes overran a fixed array before, Chimera issue 713) */
+	change *changes = calloc((size_t)argc, sizeof *changes);
 	int nchanges = 0;
-	shot shots[256];
+	shot *shots = calloc((size_t)argc, sizeof *shots);
 	int nshots = 0;
+	if (!changes || !shots) { fprintf(stderr, "run-wbx: out of memory\n"); return 2; }
 	size_t sl = 0;
 	g_settings[sl++] = '{';
 	for (int i = 3; i < argc; i++)
