@@ -65,8 +65,9 @@ far the mouse moves ("RMouse") instead:
 4. Click Save. Doing steps 2 and 3 again switches back to WMouse.
 
 With RMouse the view turns only while the mouse moves, as in the real game.
-Capture Mouse (the middle button) keeps the pointer on the picture, and its
-movement stops at the picture's edge (Chimera issue 703). At 100% sensitivity,
+Capture Mouse (the middle button) hides the pointer and keeps it on the picture;
+from Chimera 16627896 on (issue 703) its movement goes on past the picture's
+edges, so a long turn does not stop short. At 100% sensitivity,
 120 pixels of movement in one frame is the most a frame counts; the sensitivity
 is at the foot of the Analog Controls tab. The choice is kept for this core, so
 it applies to every GameMaker game: switch back for a game played by pointing and
