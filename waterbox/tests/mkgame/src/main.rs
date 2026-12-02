@@ -379,6 +379,21 @@ fn data_block(calls: &Option<String>) -> Vec<u8> {
             assert!(step.contains(plain));
             step = step.replace(plain, "px = display_mouse_get_x() - 100; py = display_mouse_get_y() - 50;");
         }
+        // "highscore": the game keeps GameMaker 8's highscore list (Spelunky 1.1
+        // keeps its records in it). At its start, if the list is empty, it fills it:
+        // five entries, two with the same score and one too low to go in; at its
+        // tenth step it adds F (or G, when the list it started with already had
+        // F); it draws the ten scores. A place outside 1 to 10 must read 0, or it
+        // adds BAD. "highscore:skip" leaves D out (how the test is broken).
+        Some(["highscore", rest @ ..]) => {
+            let d = if rest.is_empty() { "highscore_add(\"D\", 200); " } else { "" };
+            create += &format!(
+                "if (highscore_value(1) == 0) {{ highscore_clear(); highscore_add(\"A\", 300); highscore_add(\"B\", 100); highscore_add(\"C\", 200); {d}highscore_add(\"E\", 0); }}\n"
+            );
+            step += "if (ang == 40) { if (highscore_value(2) == 250) highscore_add(\"G\", 250) else highscore_add(\"F\", 250); }\n";
+            step += "if (highscore_value(0) != 0 || highscore_value(11) != 0) highscore_add(\"BAD\", 999);\n";
+            draw += "var hs, i; hs = \"hs\"; for (i = 1; i <= 10; i += 1) hs += \" \" + string(highscore_value(i)); draw_text(8, 56, hs);\n";
+        }
         // loads a sound from a file that sat beside the game, in another case, and
         // adds 1000 to the score if that worked (sound_add answers -1 if not)
         Some(["ownfiles"]) => {
@@ -516,6 +531,7 @@ fn main() {
     // "ownfiles" has it load a sound from its own Sound folder at its tenth step.
     // "screenmouse" has it read the pointer on the screen, and "mouselook" look
     // around with it (see data_block).
+    // "highscore" has it keep GameMaker 8's highscore list (see data_block).
     let calls = args.next();
     let mut exe = vec![0u8; 3_800_004];
     // MZ, and a PE header with one section

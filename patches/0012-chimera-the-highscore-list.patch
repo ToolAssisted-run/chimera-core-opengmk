@@ -1,0 +1,236 @@
+diff --git a/gm8emulator/src/game.rs b/gm8emulator/src/game.rs
+index cf70b57..0c61a5c 100644
+--- a/gm8emulator/src/game.rs
++++ b/gm8emulator/src/game.rs
+@@ -4,6 +4,7 @@ pub mod draw;
+ pub mod events;
+ pub mod external;
+ pub mod gm_save;
++pub mod highscore;
+ pub mod includedfile;
+ pub mod model;
+ pub mod movement;
+@@ -205,6 +206,7 @@ pub struct Game {
+     pub included_files: Vec<IncludedFile>,
+     pub gm_version: Version,
+     pub open_ini: Option<(ini::Ini, gml::String)>, // keep the filename for writing
++    pub highscores: highscore::Highscores,
+     pub open_file: Option<file::TextHandle>,       // for legacy file functions from GM <= 5.1
+     pub file_finder: Option<Box<dyn Iterator<Item = PathBuf>>>,
+     pub clock: GameClock,
+@@ -1349,6 +1351,7 @@ impl Game {
+             included_files,
+             gm_version,
+             open_ini: None,
++            highscores: highscore::Highscores::load(),
+             open_file: None,
+             file_finder: None,
+             clock: GameClock::SpoofedNanos(0), // to avoid accessing the system timer for now
+diff --git a/gm8emulator/src/game/highscore.rs b/gm8emulator/src/game/highscore.rs
+new file mode 100644
+index 0000000..25167a5
+--- /dev/null
++++ b/gm8emulator/src/game/highscore.rs
+@@ -0,0 +1,123 @@
++//! The highscore list GameMaker 8 keeps for every game (added for Chimera's
++//! core: upstream has none of the highscore functions).
++//!
++//! Ten places, each a name and a score, the best first. GameMaker 8 keeps the
++//! list in the Windows registry between runs of a game. Here it is a file of
++//! the game's save data instead, in the machine's own memory (memfs): written
++//! whenever the list changes and read when the game starts. So a savestate
++//! and a replay carry it, Export Save Data lists it, a project's save data
++//! brings it back, and nothing outside the machine is read or written.
++
++use crate::{gml, memfs};
++use serde::{Deserialize, Serialize};
++
++/// The file of the save data that holds the list. A name no game is likely to
++/// write itself.
++pub const FILE: &str = "GameMaker highscores.txt";
++
++/// How many places the list has.
++pub const PLACES: usize = 10;
++
++#[derive(Clone, Serialize, Deserialize)]
++pub struct Highscores {
++    /// The places, the best first, always PLACES of them. An empty place has
++    /// no name and a score of 0, as after highscore_clear.
++    places: Vec<(gml::String, i32)>,
++}
++
++impl Default for Highscores {
++    fn default() -> Self {
++        Self { places: vec![(gml::String::from(""), 0); PLACES] }
++    }
++}
++
++impl Highscores {
++    /// The list as the game left it in an earlier session (its save data), or
++    /// an empty one.
++    pub fn load() -> Self {
++        let mut list = Self::default();
++        if let Ok(data) = memfs::read(FILE) {
++            let lines = data.split(|&b| b == b'\n').filter(|line| !line.is_empty() && line[0] != b'#');
++            for (place, line) in list.places.iter_mut().zip(lines) {
++                let mut fields = line.splitn(2, |&b| b == b'\t');
++                let score = fields.next().and_then(|s| std::str::from_utf8(s).ok()).and_then(|s| s.trim().parse().ok());
++                if let Some(score) = score {
++                    *place = (gml::String::from(unescape(fields.next().unwrap_or_default())), score);
++                }
++            }
++        }
++        list
++    }
++
++    /// highscore_clear: every place empty.
++    pub fn clear(&mut self) {
++        *self = Self::default();
++        self.save();
++    }
++
++    /// highscore_add: the entry goes in above the first place whose score is
++    /// lower, and the last place drops off the end. A score no higher than the
++    /// tenth is not added.
++    pub fn add(&mut self, name: gml::String, score: i32) {
++        if let Some(at) = self.places.iter().position(|(_, s)| score > *s) {
++            self.places.insert(at, (name, score));
++            self.places.truncate(PLACES);
++            self.save();
++        }
++    }
++
++    /// highscore_value: the score at a place, 1 to 10; 0 for any other place.
++    pub fn value(&self, place: i32) -> i32 {
++        match usize::try_from(place) {
++            Ok(p) if (1..=PLACES).contains(&p) => self.places[p - 1].1,
++            _ => 0,
++        }
++    }
++
++    /// The list into the save data: a line a place, the score, a tab, the name.
++    fn save(&self) {
++        let mut out = b"# GameMaker 8's highscore list of this game, the best first: the score, a tab, the name\n".to_vec();
++        for (name, score) in &self.places {
++            out.extend_from_slice(score.to_string().as_bytes());
++            out.push(b'\t');
++            out.extend_from_slice(&escape(name.as_ref()));
++            out.push(b'\n');
++        }
++        memfs::put(FILE, out);
++    }
++}
++
++/// A name on one line: a backslash, a tab, a line feed and a carriage return
++/// are written as \\, \t, \n and \r.
++fn escape(name: &[u8]) -> Vec<u8> {
++    let mut out = Vec::with_capacity(name.len());
++    for &b in name {
++        match b {
++            b'\\' => out.extend_from_slice(b"\\\\"),
++            b'\t' => out.extend_from_slice(b"\\t"),
++            b'\n' => out.extend_from_slice(b"\\n"),
++            b'\r' => out.extend_from_slice(b"\\r"),
++            _ => out.push(b),
++        }
++    }
++    out
++}
++
++fn unescape(text: &[u8]) -> Vec<u8> {
++    let mut out = Vec::with_capacity(text.len());
++    let mut bytes = text.iter().copied();
++    while let Some(b) = bytes.next() {
++        if b != b'\\' {
++            out.push(b);
++            continue;
++        }
++        match bytes.next() {
++            Some(b't') => out.push(b'\t'),
++            Some(b'n') => out.push(b'\n'),
++            Some(b'r') => out.push(b'\r'),
++            Some(other) => out.push(other),
++            None => out.push(b'\\'),
++        }
++    }
++    out
++}
+diff --git a/gm8emulator/src/game/savestate.rs b/gm8emulator/src/game/savestate.rs
+index 09e5c8e..3bf4353 100644
+--- a/gm8emulator/src/game/savestate.rs
++++ b/gm8emulator/src/game/savestate.rs
+@@ -1,6 +1,6 @@
+ use crate::{
+     game::{
+-        audio::AudioState, draw, external, includedfile::IncludedFile, model::Model, particle,
++        audio::AudioState, draw, external, highscore::Highscores, includedfile::IncludedFile, model::Model, particle,
+         pathfinding::PotentialStepSettings, surface::Surface, transition::UserTransition, Assets,
+         Game, GameClock, Replay, RoomState, Version,
+     },
+@@ -89,6 +89,7 @@ pub struct SaveState {
+     pub cursor_sprite: i32,
+     pub cursor_sprite_frame: u32,
+     pub score: i32,
++    pub highscores: Highscores,
+     pub score_capt: gml::String,
+     pub score_capt_d: bool,
+     pub has_set_show_score: bool,
+@@ -179,6 +180,7 @@ impl SaveState {
+             cursor_sprite: game.cursor_sprite.clone(),
+             cursor_sprite_frame: game.cursor_sprite_frame.clone(),
+             score: game.score.clone(),
++            highscores: game.highscores.clone(),
+             score_capt: game.score_capt.clone(),
+             score_capt_d: game.score_capt_d.clone(),
+             has_set_show_score: game.has_set_show_score.clone(),
+@@ -269,6 +271,7 @@ impl SaveState {
+         game.cursor_sprite = self.cursor_sprite;
+         game.cursor_sprite_frame = self.cursor_sprite_frame;
+         game.score = self.score;
++        game.highscores = self.highscores;
+         game.score_capt = self.score_capt;
+         game.score_capt_d = self.score_capt_d;
+         game.has_set_show_score = self.has_set_show_score;
+diff --git a/gm8emulator/src/gml/kernel.rs b/gm8emulator/src/gml/kernel.rs
+index 260fffa..0b54498 100644
+--- a/gm8emulator/src/gml/kernel.rs
++++ b/gm8emulator/src/gml/kernel.rs
+@@ -6930,14 +6930,19 @@ impl Game {
+         unimplemented!("Called unimplemented kernel function highscore_show_ext")
+     }
+ 
+-    pub fn highscore_clear(&mut self, _args: &[Value]) -> gml::Result<Value> {
+-        // Expected arg count: 0
+-        unimplemented!("Called unimplemented kernel function highscore_clear")
++    // The highscore list: see game/highscore.rs, which also keeps it in the save
++    // data. The functions that show a window (highscore_show and the rest) are
++    // still missing.
++    pub fn highscore_clear(&mut self, args: &[Value]) -> gml::Result<Value> {
++        expect_args!(args, [])?;
++        self.highscores.clear();
++        Ok(Default::default())
+     }
+ 
+-    pub fn highscore_add(&mut self, _args: &[Value]) -> gml::Result<Value> {
+-        // Expected arg count: 2
+-        unimplemented!("Called unimplemented kernel function highscore_add")
++    pub fn highscore_add(&mut self, args: &[Value]) -> gml::Result<Value> {
++        let (name, score) = expect_args!(args, [bytes, int])?;
++        self.highscores.add(name, score);
++        Ok(Default::default())
+     }
+ 
+     pub fn highscore_add_current(&mut self, _args: &[Value]) -> gml::Result<Value> {
+@@ -6945,9 +6950,9 @@ impl Game {
+         unimplemented!("Called unimplemented kernel function highscore_add_current")
+     }
+ 
+-    pub fn highscore_value(&self, _args: &[Value]) -> gml::Result<Value> {
+-        // Expected arg count: 1
+-        unimplemented!("Called unimplemented kernel function highscore_value")
++    pub fn highscore_value(&self, args: &[Value]) -> gml::Result<Value> {
++        let place = expect_args!(args, [int])?;
++        Ok(self.highscores.value(place).into())
+     }
+ 
+     pub fn highscore_name(&self, _args: &[Value]) -> gml::Result<Value> {

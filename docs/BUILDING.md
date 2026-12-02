@@ -82,6 +82,7 @@ keyboard, the mouse, the date, `random()` and files). Nothing else is needed.
 | an extension's library, never called | a game that carries a GameMaker extension with `mystery.dll` and never calls it starts and runs: the same digests as the game without it, in both |
 | an extension's library, called | the same game calling the function at its tenth step stops with the sentence naming `mystery.dll` and the function, in both and through chimera-run, and no panic text |
 | an extension's sound DLL | an extension holding `gmfmodsimple.dll`, called, runs on the stand-in, the same in both and through a savestate before every step, and its answer shows in the picture |
+| GameMaker 8's highscore list | a game that fills, adds to and reads the highscore list keeps GameMaker 8's order (two equal scores, one too low to go in); the list is the save file `GameMaker highscores.txt`, the same in both, and a second session started from it carries it on; the pictures agree in both and through a savestate before every step |
 | the engine | the package, through chimera-run, plays the route; its picture is `run-wbx`'s |
 
 Then the frontend test, which needs the package in the Chimera checkout, the

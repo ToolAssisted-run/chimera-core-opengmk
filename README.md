@@ -15,7 +15,8 @@ earlier session exported. The core carries no game.
 - The picture is drawn by Mesa's llvmpipe inside the core (one baseline x86-64
   CPU on every computer, so the same picture everywhere), the sound mixed by
   OpenGMK's own mixer a step at a time, and the files a game writes (its
-  `ini` and text files) live in the machine: savestates carry them, Export Save
+  `ini` and text files, and GameMaker's highscore list, which GameMaker keeps in
+  the Windows registry) live in the machine: savestates carry them, Export Save
   Data takes them out, a save-data slot puts them back.
 - A game's own numbers (room, score, lives, health, the random seed, the
   instance count, the pointer) are a labelled memory domain, "Game State".

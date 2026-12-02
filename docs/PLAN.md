@@ -506,6 +506,86 @@ objwf, objwfhome and obj_sing), `get_string`, `message_text_font`,
 are unimplemented upstream too, so the game is expected to stop where it calls
 one; none was reached, and none is a pointer function, so none was added.
 
+## GameMaker 8's highscore list (chimera#714)
+
+Spelunky 1.1 (the free original from spelunkyworld.com/original.html,
+`Spelunky.exe` SHA-1 12cb9517e70758fc7ccd3050e45952241221f7b2) did not start:
+"This game called highscore_value, which OpenGMK does not implement yet."
+Upstream has the same gap: at the commit this core builds (9e4282e) all fourteen
+highscore functions stop with "Called unimplemented kernel function". That was
+read in its source. Upstream's own program could not be run on the test
+machine: under Xvfb it stops at once with "upgrade your drivers Thanks", because
+it insists on the GLX extension GLX_EXT_swap_control, which Xvfb with Mesa does
+not offer.
+
+### What was added (user-decided, 2026-12-02, chimera#714)
+
+The owner's decision: "Check upstream, then add it." The functions must not
+read or write files outside the sandbox and must be deterministic, and if the
+highscore list needs saving, it uses the core's save data.
+
+Spelunky keeps its records in the list, not a table of players: each place holds
+one record plus an offset (the most money plus 9,000,000 at place 1, the best
+time plus 8,000,000 at place 2, and so on down to the minigames at place 10), so
+the order the list keeps is the layout of its records. It calls
+`highscore_clear`, `highscore_add` and `highscore_value`, and no other
+highscore function. Patch 0012 adds those three:
+
+- The list has ten places, the best first, each a name and a score (a whole
+  number). An empty place has no name and a score of 0.
+- `highscore_add(name, score)` puts the entry above the first place whose score
+  is lower, and the last place drops off. A score no higher than the tenth is
+  not added, and a score equal to one already there goes below it. That is how
+  GameMaker's documentation describes the list; equal scores were not compared
+  with the real GameMaker 8.
+- `highscore_value(place)` is the score at place 1 to 10, and 0 at any other
+  place. `highscore_clear()` empties every place.
+- Saving: GameMaker 8 keeps the list in the Windows registry between runs of a
+  game. The core keeps it as a file of the game's save data,
+  `GameMaker highscores.txt` (a line a place: the score, a tab, the name), in
+  the machine's memory, written whenever the list changes and read when the
+  game starts. Export Save Data lists it and a project's save-data slot brings
+  it back. Nothing outside the sandbox is read or written; a savestate carries
+  the list (it is in the machine's memory, and in upstream's own savestate
+  too).
+- Not added: `highscore_name`, and the functions that show GameMaker's own
+  highscore window or draw the list (`highscore_show`, `highscore_show_ext`,
+  `highscore_add_current`, the `highscore_set_*` functions, `draw_highscore`,
+  `action_highscore_show`). Spelunky calls none of them; a game that does still
+  stops with the sentence naming the function.
+
+Test: `highscore` (BUILDING.md). On the core before patch 0012 it fails (the game
+stops at `highscore_value`); broken on purpose (one entry left out) it fails.
+
+Spelunky 1.1 with patch 0012, tried on Linux, as the bare `Spelunky.exe` (as in
+the issue):
+
+- It starts: its opening text, the night scene, then its title room by step
+  1500. Walking left into the START door (Left held from step 1500 to 1568, Up
+  from 1580 to 1590) starts play at about step 1600. On a first run the game
+  sends the player to its tutorial level, because the list it reads is empty
+  (its `scrResetHighscores`). Walking into the SCORES door instead shows its
+  records read back from the list: all 0 after that reset, as on a first run.
+- The native reference and the sandbox give the same clock, picture and sound
+  hashes every 50 steps over 2,300 steps, and so do a savestate saved and
+  loaded before every one of 1,700 steps and the state moved to a new process
+  at step 850. The save data it exports is the list, Spelunky's records in
+  their places (`9000000 MONEY` at place 1 down to `1200001 TUNNEL2` at place
+  9; its minigames' 0 does not go in, so place 10 stays empty).
+- Its sound and music go through `supersound.dll`, which the core answers with
+  its silent stand-in (see "A Windows library the game calls"), so it plays
+  without sound.
+- Its zip as downloaded (`spelunky_1_1.zip`) is refused: "More than one .exe
+  file in the game's zip is a GameMaker 8 game: Spelunky.exe, config.exe".
+  `config.exe`, its settings program, is a GameMaker 8 game too. A zip of the
+  folder without `config.exe` runs (the same pictures as the bare .exe up to
+  step 1,500), and the game then reads its own `keys.cfg`, `settings.cfg` and
+  `gamepad.cfg`.
+- Not reached on that path: the functions it also names that OpenGMK lacks,
+  `show_message`, `show_menu`, `show_info` and `get_integer`. Not tried: a whole
+  game, a run that sets a record, Windows.
+
+
 ## What was proved (2026-11-20)
 
 On the test game (a 320x240 room at 30 steps a second: a ball, text, shapes,

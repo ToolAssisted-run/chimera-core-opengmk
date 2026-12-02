@@ -150,7 +150,7 @@ run_wbx() { box "$wbx" "$core" "$game" "$@" 2> /dev/null; }
 run_native --frames 300 --digest-every 30 "${route[@]}" > "$work/n.out"
 run_wbx --frames 300 --digest-every 30 "${route[@]}" > "$work/w.out"
 
-tests=(equal repeat stall rerecord session input settings clock sound save pokes refusal unimplemented screenmouse mouselook bigpics ownfiles zipchoice zipnogame standin nolibrary extunused extcalled extstandin engine)
+tests=(equal repeat stall rerecord session input settings clock sound save pokes refusal unimplemented screenmouse mouselook bigpics ownfiles zipchoice zipnogame standin nolibrary extunused extcalled extstandin highscore engine)
 for t in "${tests[@]}"; do
 	if [ "$breaking" = 1 ]; then BREAK="$t"; else BREAK=""; fi
 	case "$t" in
@@ -578,6 +578,45 @@ for t in "${tests[@]}"; do
 			diff <(digest "$work/extstandin.n") <(digest "$work/extstandin.r") > /dev/null && ok=1
 		verdict extstandin "$ok" "an extension whose library has a stand-in runs on it, the same in both and through savestates" \
 			"$n digests; the picture shows the answer; sentences or panics: $said"
+		;;
+	# ------------------------------------------------ GameMaker 8's highscore list
+	highscore)
+		# A game that keeps GameMaker 8's highscore list, as Spelunky 1.1 keeps its
+		# records in it (it stopped with "This game called highscore_value, which
+		# OpenGMK does not implement yet", Chimera issue 714). It fills an empty
+		# list at its start (two entries with the same score, one too low to go
+		# in), adds one at its tenth step and draws the ten scores. The list is the
+		# save file "GameMaker highscores.txt": it must hold the entries in
+		# GameMaker 8's order, the same in the native reference and the sandbox,
+		# and a second session started from that save data must carry it on (the
+		# game then adds G, below the F of the first session). The pictures must
+		# agree native, in the sandbox and through a savestate before every step,
+		# and the second session's must differ from the first's. When the test is
+		# being broken the game leaves one entry out.
+		hgame="$build/content/highscore.exe"
+		if [ "$breaking" = 1 ]; then "$mkgame" "$hgame" highscore:skip > /dev/null; else "$mkgame" "$hgame" highscore > /dev/null; fi
+		rm -f "$work"/highscore-*.zip
+		"$native" "$hgame" --frames 60 --digest-every 10 --export-save "$work/highscore-n.zip" > "$work/highscore.n" 2> "$work/highscore.n.err"
+		box "$wbx" "$core" "$hgame" --frames 60 --digest-every 10 --export-save "$work/highscore-w.zip" > "$work/highscore.w" 2> "$work/highscore.w.err"
+		box "$wbx" "$core" "$hgame" --frames 60 --digest-every 10 --rerecord > "$work/highscore.r" 2> /dev/null
+		"$native" "$hgame" --frames 60 --digest-every 10 --savedata "$work/highscore-n.zip" --export-save "$work/highscore-n2.zip" > "$work/highscore2.n" 2> /dev/null
+		box "$wbx" "$core" "$hgame" --frames 60 --digest-every 10 --savedata "$work/highscore-n.zip" --export-save "$work/highscore-w2.zip" --session > "$work/highscore2.w" 2> /dev/null
+		# the list in a save zip, a place a field, the score and the name with a space
+		scores() { python3 -c 'import sys, zipfile; print("|".join(l.replace("\t", " ") for l in zipfile.ZipFile(sys.argv[1]).read("GameMaker highscores.txt").decode().splitlines()[1:]))' "$1" 2> /dev/null; }
+		want1="300 A|250 F|200 C|200 D|100 B|0 |0 |0 |0 |0 "
+		want2="300 A|250 F|250 G|200 C|200 D|100 B|0 |0 |0 |0 "
+		said="$(cat "$work"/highscore.*.err | grep -c -E "does not implement|panicked")"
+		last() { digest "$1" | tail -1 | awk '{print $3}'; }
+		ok=0
+		[ "$(scores "$work/highscore-n.zip")" = "$want1" ] && [ "$(scores "$work/highscore-w.zip")" = "$want1" ] &&
+			[ "$(scores "$work/highscore-n2.zip")" = "$want2" ] && [ "$(scores "$work/highscore-w2.zip")" = "$want2" ] && [ "$said" = 0 ] &&
+			[ "$(digest "$work/highscore.n" | wc -l)" = 7 ] &&
+			diff <(digest "$work/highscore.n") <(digest "$work/highscore.w") > /dev/null &&
+			diff <(digest "$work/highscore.n") <(digest "$work/highscore.r") > /dev/null &&
+			diff <(digest "$work/highscore2.n") <(digest "$work/highscore2.w") > /dev/null &&
+			[ "$(last "$work/highscore2.n")" != "$(last "$work/highscore.n")" ] && ok=1
+		verdict highscore "$ok" "a game's highscore list keeps GameMaker 8's order, the same in both and through savestates, and carries on in its save data" \
+			"second session: $(scores "$work/highscore-n2.zip"); stopped or panicked: $said"
 		;;
 	# ------------------------------------------------ the package, through the engine
 	engine)
