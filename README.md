@@ -45,6 +45,35 @@ on Windows. You bring the game: a game made with GameMaker 8.0 or 8.1, as its
 `.exe`, or as a `.zip` of its folder (the core finds the game's `.exe` in it). Games
 made with GameMaker Studio or later do not run here.
 
+## Looking around with the mouse
+
+Mouse X and Mouse Y follow where the pointer is over the picture ("WMouse"), which
+is what a game played by pointing and clicking needs. A game that looks around
+with the mouse (imscared, for one) puts the pointer back in the middle of its
+window every frame and turns by how far it is from there. Your real pointer is
+never moved, so with WMouse the view keeps turning whenever the pointer rests
+anywhere but the exact middle. For such a game, make the two controls follow how
+far the mouse moves ("RMouse") instead:
+
+1. With the project open, open Config > Controllers... and click the Analog
+   Controls tab.
+2. On the Mouse X row (its box reads `WMouse X`), click Bind! (it turns into
+   Cancel!) and move the mouse left and right over the window until the box reads
+   `RMouse X`. Move it sideways only.
+3. On the Mouse Y row, click Bind! and move the mouse up and down until the box
+   reads `RMouse Y`.
+4. Click Save. Doing steps 2 and 3 again switches back to WMouse.
+
+With RMouse the view turns only while the mouse moves, as in the real game.
+Capture Mouse (the middle button) keeps the pointer on the picture, and its
+movement stops at the picture's edge (Chimera issue 703). At 100% sensitivity,
+120 pixels of movement in one frame is the most a frame counts; the sensitivity
+is at the foot of the Analog Controls tab. The choice is kept for this core, so
+it applies to every GameMaker game: switch back for a game played by pointing and
+clicking. A movie keeps the numbers Mouse X and Mouse Y had on each frame, not
+the binding: one recorded with WMouse plays back the same, and while recording
+with RMouse a frame with no movement records the middle (4096, 4096).
+
 ## Building
 
 `waterbox/build-package.sh -m <miniBox dir> -r <chimera checkout>` builds the
