@@ -84,6 +84,7 @@ keyboard, the mouse, the date, `random()` and files). Nothing else is needed.
 | an extension's sound DLL | an extension holding `gmfmodsimple.dll`, called, runs on the stand-in, the same in both and through a savestate before every step, and its answer shows in the picture |
 | GameMaker 8's highscore list | a game that fills, adds to and reads the highscore list keeps GameMaker 8's order (two equal scores, one too low to go in); the list is the save file `GameMaker highscores.txt`, the same in both, and a second session started from it carries it on; the pictures agree in both and through a savestate before every step |
 | fog | a game that draws white shapes and text under fog of `c_aqua` that covers them draws exactly what it draws in `c_aqua` with no fog, every tenth step, in both and through a savestate before every step |
+| Microsoft ADPCM sounds | a game whose tone is a Microsoft ADPCM WAV file, mono and then stereo (blocks of 45 and 51 bytes, a last block cut short), sounds exactly as the same game with the 16-bit samples the encoder made, in both and through a savestate before every step |
 | the engine | the package, through chimera-run, plays the route; its picture is `run-wbx`'s |
 
 Then the frontend test, which needs the package in the Chimera checkout, the

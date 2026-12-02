@@ -1,0 +1,105 @@
+diff --git a/chimera-shims/udon/src/wav.rs b/chimera-shims/udon/src/wav.rs
+index 1003089..25d8b8e 100644
+--- a/chimera-shims/udon/src/wav.rs
++++ b/chimera-shims/udon/src/wav.rs
+@@ -86,6 +86,36 @@ impl WavPlayer {
+         let sample_bits = u16::from_le_bytes([fmt[14], fmt[15]]);
+         let ext_guid = fmt.get(24..40);
+ 
++        // Microsoft ADPCM (format 2), which GameMaker 8 plays through Windows' own
++        // codec: decoded once, here, to 16-bit samples (Chimera issue 713)
++        if audio_format == 2 {
++            if !(1..=2).contains(&channels) {
++                return Err(Error::UnknownFormat)
++            }
++            let channel_count = ChannelCount::new(channels).ok_or(Error::UnknownFormat)?;
++            let sample_rate = SampleRate::new(sample_rate).ok_or(Error::UnknownFormat)?;
++            let (data_start, data_len) = find_section(&file, b"data").ok_or(Error::InvalidFile)?;
++            let data = file.get(data_start..(data_start + data_len)).ok_or(Error::MalformedData)?;
++            // how many samples a channel has, when the file says (the last block
++            // may hold a few nibbles more)
++            let frames = find_section(&file, b"fact")
++                .filter(|&(_, len)| len >= 4)
++                .and_then(|(at, _)| file.get(at..at + 4))
++                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
++            let pcm = decode_ms_adpcm(fmt, data, usize::from(channels), frames).ok_or(Error::MalformedData)?;
++            let length = pcm.len() / 2;
++            return Ok(Self {
++                file: pcm.into(),
++                channels: channel_count,
++                sample_rate,
++                sample_bytes: 2,
++                data_start: 0,
++                next_sample_offset: 0,
++                format: Format::I16,
++                length,
++            })
++        }
++
+         let data_format_pcm = &[1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113];
+         let data_format_float = &[3, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113];
+         let format = match (audio_format, sample_bits) {
+@@ -196,6 +226,63 @@ impl Source for WavPlayer {
+     }
+ }
+ 
++/// Microsoft ADPCM (format 2) to 16-bit samples, the channels interleaved, little-endian.
++/// `fmt` is the whole fmt chunk (its block size, samples a block and table of
++/// coefficients), `data` the data chunk, `frames` the fact chunk's count of samples a
++/// channel, if the file has one. Each block starts with each channel's predictor (an
++/// index into the table), step and last two samples; then a nibble a sample, the high
++/// one first, the channels taking turns. The arithmetic is Microsoft's: whole numbers,
++/// so every computer decodes the same samples. None if the format chunk is not one.
++fn decode_ms_adpcm(fmt: &[u8], data: &[u8], channels: usize, frames: Option<usize>) -> Option<Vec<u8>> {
++    const ADAPT: [i32; 16] = [230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230];
++    let u16_at = |at: usize| fmt.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
++    let block_align = usize::from(u16_at(12)?);
++    let per_block = usize::from(u16_at(18)?);
++    let coef_count = usize::from(u16_at(20)?);
++    let coefs: Vec<(i32, i32)> = (0..coef_count)
++        .map(|i| Some((i32::from(u16_at(22 + i * 4)? as i16), i32::from(u16_at(24 + i * 4)? as i16))))
++        .collect::<Option<_>>()?;
++    if channels == 0 || block_align < 7 * channels || per_block < 2 || coefs.is_empty() {
++        return None;
++    }
++    let mut out = Vec::new();
++    for block in data.chunks(block_align) {
++        if block.len() < 7 * channels {
++            break;
++        }
++        let i16_at = |at: usize| i32::from(i16::from_le_bytes([block[at], block[at + 1]]));
++        let mut state: Vec<(usize, i32, i32, i32)> = (0..channels)
++            .map(|c| {
++                let predictor = usize::from(block[c]).min(coefs.len() - 1);
++                (predictor, i16_at(channels + 2 * c), i16_at(3 * channels + 2 * c), i16_at(5 * channels + 2 * c))
++            })
++            .collect();
++        // the two samples the header holds, the older first
++        for &(_, _, _, s2) in &state {
++            out.extend_from_slice(&(s2 as i16).to_le_bytes());
++        }
++        for &(_, _, s1, _) in &state {
++            out.extend_from_slice(&(s1 as i16).to_le_bytes());
++        }
++        let nibbles = block[7 * channels..].iter().flat_map(|&b| [b >> 4, b & 0x0F]);
++        let wanted = (per_block - 2) * channels;
++        for (i, nibble) in nibbles.take(wanted).enumerate() {
++            let (predictor, delta, s1, s2) = &mut state[i % channels];
++            let (c1, c2) = coefs[*predictor];
++            let signed = if nibble & 8 != 0 { i32::from(nibble) - 16 } else { i32::from(nibble) };
++            let sample = ((*s1 * c1 + *s2 * c2) / 256 + signed * *delta).clamp(-32768, 32767);
++            *s2 = *s1;
++            *s1 = sample;
++            *delta = ((ADAPT[usize::from(nibble)] * *delta) / 256).clamp(16, i32::MAX / 768);
++            out.extend_from_slice(&(sample as i16).to_le_bytes());
++        }
++    }
++    if let Some(frames) = frames {
++        out.truncate(frames * channels * 2);
++    }
++    Some(out)
++}
++
+ #[inline(always)]
+ fn get_sample_u8(data: u8) -> f32 {
+     let sample = i16::from(data) - 0x80;

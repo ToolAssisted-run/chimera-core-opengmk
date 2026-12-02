@@ -128,6 +128,156 @@ fn tone() -> Vec<u8> {
     w
 }
 
+/// The tone for the ADPCM tests: 440 Hz with a falling envelope at 22050 Hz, an odd
+/// number of samples a channel; in stereo the right channel is the tone at half the size,
+/// upside down. The channels interleaved.
+fn tone_samples(channels: usize) -> Vec<i16> {
+    let (rate, n) = (22050.0, 8821usize);
+    let mut out = Vec::with_capacity(n * channels);
+    for i in 0..n {
+        let t = i as f64 / rate;
+        let s = (t * 440.0 * std::f64::consts::TAU).sin() * (1.0 - i as f64 / n as f64) * 0.5 * 32767.0;
+        out.push(s as i16);
+        if channels == 2 {
+            out.push((-s / 2.0) as i16);
+        }
+    }
+    out
+}
+
+/// A WAV file of 16-bit samples at 22050 Hz, the channels interleaved.
+fn wav16(channels: u16, samples: &[i16]) -> Vec<u8> {
+    let rate = 22050u32;
+    let mut w = Vec::new();
+    w.extend_from_slice(b"RIFF");
+    w.write_u32::<LE>(36 + samples.len() as u32 * 2).unwrap();
+    w.extend_from_slice(b"WAVEfmt ");
+    w.write_u32::<LE>(16).unwrap();
+    w.write_u16::<LE>(1).unwrap(); // PCM
+    w.write_u16::<LE>(channels).unwrap();
+    w.write_u32::<LE>(rate).unwrap();
+    w.write_u32::<LE>(rate * 2 * channels as u32).unwrap();
+    w.write_u16::<LE>(2 * channels).unwrap();
+    w.write_u16::<LE>(16).unwrap();
+    w.extend_from_slice(b"data");
+    w.write_u32::<LE>(samples.len() as u32 * 2).unwrap();
+    for s in samples {
+        w.write_i16::<LE>(*s).unwrap();
+    }
+    w
+}
+
+/// Microsoft ADPCM's step changes and its standard table of coefficients.
+const ADPCM_ADAPT: [i32; 16] = [230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230];
+const ADPCM_COEFS: [(i32, i32); 7] = [(256, 0), (512, -256), (0, 0), (192, 64), (240, 0), (460, -208), (392, -232)];
+
+/// Encodes 16-bit samples (the channels interleaved) as a Microsoft ADPCM WAV file
+/// at 22050 Hz with `payload` bytes of nibbles in a block after its header, the
+/// blocks taking the table's predictors in turn (and each channel another one).
+/// Returns the file and the samples a decoder must give back from it, exactly:
+/// the encoder works out each sample as the decoder does.
+fn ms_adpcm(channels: usize, samples: &[i16], payload: usize) -> (Vec<u8>, Vec<i16>) {
+    let frames = samples.len() / channels;
+    let per_block = 2 + payload * 2 / channels;
+    let block_align = 7 * channels + payload;
+    let x = |f: usize, c: usize| i32::from(samples[f * channels + c]);
+    let (mut data, mut decoded) = (Vec::new(), Vec::new());
+    let mut delta = vec![16i32; channels];
+    let (mut f, mut block) = (0usize, 0usize);
+    while f < frames {
+        let in_block = (frames - f).min(per_block);
+        let preds: Vec<usize> = (0..channels).map(|c| (block + 3 * c) % ADPCM_COEFS.len()).collect();
+        let s2: Vec<i32> = (0..channels).map(|c| x(f, c)).collect();
+        let s1: Vec<i32> = (0..channels).map(|c| x(f + usize::from(in_block > 1), c)).collect();
+        let (mut s1, mut s2) = (s1, s2);
+        for c in 0..channels {
+            data.push(preds[c] as u8);
+        }
+        for d in delta.iter_mut() {
+            *d = (*d).clamp(16, 0x7FFF);
+            data.write_i16::<LE>(*d as i16).unwrap();
+        }
+        for v in s1.iter().chain(s2.iter()) {
+            data.write_i16::<LE>(*v as i16).unwrap();
+        }
+        decoded.extend(s2.iter().map(|&v| v as i16));
+        if in_block > 1 {
+            decoded.extend(s1.iter().map(|&v| v as i16));
+        }
+        let mut nibbles = Vec::new();
+        for k in 2..in_block {
+            for c in 0..channels {
+                let (c1, c2) = ADPCM_COEFS[preds[c]];
+                let predicted = (s1[c] * c1 + s2[c] * c2) / 256;
+                let (err, d) = (x(f + k, c) - predicted, delta[c]);
+                let n = (if err >= 0 { (err + d / 2) / d } else { (err - d / 2) / d }).clamp(-8, 7);
+                let out = (predicted + n * d).clamp(-32768, 32767);
+                s2[c] = s1[c];
+                s1[c] = out;
+                let u = (n & 0xF) as usize;
+                delta[c] = (ADPCM_ADAPT[u] * d / 256).clamp(16, i32::MAX / 768);
+                nibbles.push(u as u8);
+                decoded.push(out as i16);
+            }
+        }
+        for pair in nibbles.chunks(2) {
+            data.push(pair[0] << 4 | pair.get(1).copied().unwrap_or(0));
+        }
+        f += in_block;
+        block += 1;
+    }
+    let mut w = Vec::new();
+    let pad = data.len() % 2;
+    w.extend_from_slice(b"RIFF");
+    w.write_u32::<LE>((4 + 8 + 50 + 8 + 4 + 8 + data.len() + pad) as u32).unwrap();
+    w.extend_from_slice(b"WAVEfmt ");
+    w.write_u32::<LE>(50).unwrap();
+    w.write_u16::<LE>(2).unwrap(); // Microsoft ADPCM
+    w.write_u16::<LE>(channels as u16).unwrap();
+    w.write_u32::<LE>(22050).unwrap();
+    w.write_u32::<LE>((22050 * block_align / per_block) as u32).unwrap();
+    w.write_u16::<LE>(block_align as u16).unwrap();
+    w.write_u16::<LE>(4).unwrap();
+    w.write_u16::<LE>(32).unwrap(); // the extra bytes: samples a block, then the table
+    w.write_u16::<LE>(per_block as u16).unwrap();
+    w.write_u16::<LE>(ADPCM_COEFS.len() as u16).unwrap();
+    for (c1, c2) in ADPCM_COEFS {
+        w.write_i16::<LE>(c1 as i16).unwrap();
+        w.write_i16::<LE>(c2 as i16).unwrap();
+    }
+    w.extend_from_slice(b"fact");
+    w.write_u32::<LE>(4).unwrap();
+    w.write_u32::<LE>(frames as u32).unwrap();
+    w.extend_from_slice(b"data");
+    w.write_u32::<LE>(data.len() as u32).unwrap();
+    w.extend_from_slice(&data);
+    w.resize(w.len() + pad, 0);
+    decoded.truncate(frames * channels);
+    (w, decoded)
+}
+
+/// The game's tone: the plain one, or for "adpcm:mono" and "adpcm:stereo" the ADPCM
+/// tone (blocks of 45 and 51 bytes, the last one cut short), and for
+/// "adpcm:ref:mono" and "adpcm:ref:stereo" the 16-bit samples it must decode to
+/// ("...:off" with one of them one higher, how the test is broken).
+fn game_tone(calls: &Option<String>) -> Vec<u8> {
+    let parts: Vec<&str> = calls.as_deref().unwrap_or("").split(':').collect();
+    let (reference, rest) = match parts.as_slice() {
+        ["adpcm", "ref", rest @ ..] => (true, rest),
+        ["adpcm", rest @ ..] => (false, rest),
+        _ => return tone(),
+    };
+    let channels = if rest.first() == Some(&"stereo") { 2 } else { 1 };
+    let (file, mut decoded) = ms_adpcm(channels, &tone_samples(channels), if channels == 2 { 37 } else { 38 });
+    if !reference {
+        return file;
+    }
+    if rest.get(1) == Some(&"off") {
+        decoded[1000] = decoded[1000].wrapping_add(1);
+    }
+    wav16(channels as u16, &decoded)
+}
+
 /// One asset as the data file holds it: a flag that it exists, then its
 /// bytes, deflated.
 fn chunk(asset: &impl Asset) -> Vec<u8> {
@@ -295,7 +445,7 @@ fn data_block(calls: &Option<String>) -> Vec<u8> {
         name: pas("snd_tone"),
         source: pas("tone.wav"),
         extension: pas(".wav"),
-        data: Some(tone().into_boxed_slice()),
+        data: Some(game_tone(calls).into_boxed_slice()),
         kind: SoundKind::Normal,
         volume: 1.0,
         pan: 0.0,
@@ -547,6 +697,8 @@ fn main() {
     // around with it (see data_block).
     // "highscore" has it keep GameMaker 8's highscore list (see data_block).
     // "fog" has it draw under d3d fog (see data_block).
+    // "adpcm:mono", "adpcm:stereo" give it its tone as a Microsoft ADPCM file, and
+    // "adpcm:ref:mono", "adpcm:ref:stereo" as what that must decode to (see game_tone).
     let calls = args.next();
     let mut exe = vec![0u8; 3_800_004];
     // MZ, and a PE header with one section

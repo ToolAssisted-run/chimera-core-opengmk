@@ -603,8 +603,8 @@ fog's colour as (the colour's alpha, which is 1, then two numbers past the end
 of the data, 0): pure red, in every game that turns fog on, on any OpenGL.
 
 The owner's decision (user-decided, 2026-12-02), for the fog and for the
-Microsoft ADPCM sounds: "Fix both in the core." The whole block was to be
-checked, not only the fog.
+Microsoft ADPCM sounds: "Fix both in the core." Checking the whole block, not
+only the fog, was the contributor's choice.
 
 - The whole block was checked: the shaders compiled with Mesa (the container's
   Mesa 25.2.8 through EGL; `std140` offsets are fixed by the OpenGL
@@ -633,6 +633,59 @@ green and 40 blue (a room behind red fog); with it about 45 to 80 in all three,
 walls fading into black. At steps 999, 1999, 2499, 2999, 3999, 4999 and 5749
 the native reference's picture is the one Chimera's engine draws from the
 project in the sandbox (`chimera-run`), every pixel, before and after.
+
+## Microsoft ADPCM sounds (2026-12-02, chimera#713)
+
+imscared's wardrobe opened without a sound (issue 713). Nine of its sounds
+(`sfx_Closet`, `sfx_Keys`, `sfx_Door_shut`, `sfx_wflaugh`, `sfx_stairs`,
+`sfx_rundoor`, `sfx_singing`, `sfx_elevatoropen` and `sfx_elevatorgo`) are WAV
+files in Microsoft ADPCM (format 2: 4 bits a sample, in blocks of 32 or 64
+bytes, stereo). OpenGMK's sound library (udon)
+reads only plain PCM and floating-point WAV files, so the game started with
+"WARNING: invalid wav data in sound 'sfx_Closet'" and the like, and those sounds
+were silent. The core's copy of udon's WAV reader was the same as upstream udon
+(rev 1ae3cdc), byte for byte. GameMaker 8 plays such files through Windows' own
+ADPCM codec.
+
+The owner's decision (user-decided, 2026-12-02), for these sounds and for the
+fog: "Fix both in the core."
+
+- Patch 0014 decodes a Microsoft ADPCM file once, when the game loads it, into
+  16-bit samples, and plays those as any 16-bit WAV file. The decoding is
+  Microsoft's: each block starts with each channel's predictor (which pair of
+  the file's table of coefficients to use), step and last two samples, then a
+  nibble a sample, the channels taking turns; all whole-number arithmetic, so
+  every computer gets the same samples. Mono and stereo; the table comes from
+  the file; a last block cut short is decoded as far as it goes; the number of
+  samples is the one the file's `fact` chunk gives.
+- Checked against ffmpeg's own decoder (a separate implementation): imscared's
+  nine ADPCM files, five files ffmpeg encoded itself (mono and stereo, 11025 to
+  44100 Hz, blocks of 256 to 2048 bytes) and the test's two (blocks of 45 and 51
+  bytes) decode to the same samples, every one. ffmpeg goes on past the `fact`
+  chunk's count to the end of the last block (1 to 1040 more samples a channel,
+  the encoder's padding); the core stops at the count.
+- Those sounds now play. A game that asks whether one is playing
+  (`sound_isplaying`) gets another answer than with the older core, so a movie
+  recorded with the older core may go another way from such a step on. A game
+  that never plays an ADPCM sound is unchanged.
+- Upstream has the same gap. Its own program could not be run here to show it
+  (see "GameMaker 8's highscore list").
+
+Test: `adpcm` (BUILDING.md): a game whose tone is a Microsoft ADPCM file, mono
+(blocks of 45 bytes) and then stereo (51), with an odd amount of data, a last
+block cut short and every coefficient of the table, must sound exactly as the
+same game with the 16-bit samples the encoder made (the sound of every step
+hashed), in the native reference, the sandbox and through a savestate before
+every step. On the core before patch 0014 it fails (silence, "invalid wav
+data"); broken on purpose (one sample of the reference one higher) it fails.
+
+imscared, tried on Linux with the issue's own project and movie (5,862 steps):
+it no longer says "invalid wav data", in the native reference or through
+Chimera's engine (`chimera-run`). Its sound changes in six stretches of steps
+between 2677 and 5632, where the game plays those sounds (in one, 4817 to 4839,
+the older core played nothing at all); which stretch is the wardrobe was not
+worked out. The pictures at the seven steps the fog was checked at are the same
+as with the fog fix alone, native and through `chimera-run`.
 
 ## What was proved (2026-11-20)
 

@@ -150,7 +150,7 @@ run_wbx() { box "$wbx" "$core" "$game" "$@" 2> /dev/null; }
 run_native --frames 300 --digest-every 30 "${route[@]}" > "$work/n.out"
 run_wbx --frames 300 --digest-every 30 "${route[@]}" > "$work/w.out"
 
-tests=(equal repeat stall rerecord session input settings clock sound save pokes refusal unimplemented screenmouse mouselook bigpics ownfiles zipchoice zipnogame standin nolibrary extunused extcalled extstandin highscore fog engine)
+tests=(equal repeat stall rerecord session input settings clock sound save pokes refusal unimplemented screenmouse mouselook bigpics ownfiles zipchoice zipnogame standin nolibrary extunused extcalled extstandin highscore fog adpcm engine)
 for t in "${tests[@]}"; do
 	if [ "$breaking" = 1 ]; then BREAK="$t"; else BREAK=""; fi
 	case "$t" in
@@ -640,6 +640,35 @@ for t in "${tests[@]}"; do
 			diff <(digest "$work/fog.n") <(digest "$work/fog.r") > /dev/null && ok=1
 		verdict fog "$ok" "a game that draws under fog draws in the fog's colour, the same in both and through savestates" \
 			"$(digest "$work/fog.n" | wc -l) digests, the last picture $(digest "$work/fog.n" | tail -1 | awk '{print $3}'), unfogged in c_aqua $(digest "$work/fog.ref" | tail -1 | awk '{print $3}')"
+		;;
+	# ------------------------------------------------ Microsoft ADPCM sounds
+	adpcm)
+		# imscared's wardrobe made no sound (Chimera issue 713): ten of its sounds
+		# are Microsoft ADPCM WAV files, which upstream's sound library did not
+		# read ("invalid wav data"). A game whose tone is one, mono and then stereo
+		# (blocks of 45 and 51 bytes, a last block cut short, an odd amount of data,
+		# every coefficient of the table), must sound exactly as the same game with
+		# the 16-bit samples the encoder made: the sound of every step hashed, in the
+		# native reference, the sandbox and through a savestate before every step.
+		# When the test is being broken one sample of the reference is one higher.
+		ok=1; detail=""
+		for ch in mono stereo; do
+			agame="$build/content/adpcm-$ch.exe"; aref="$build/content/adpcm-ref-$ch.exe"
+			"$mkgame" "$agame" "adpcm:$ch" > /dev/null
+			if [ "$breaking" = 1 ]; then "$mkgame" "$aref" "adpcm:ref:$ch:off" > /dev/null; else "$mkgame" "$aref" "adpcm:ref:$ch" > /dev/null; fi
+			"$native" "$agame" --frames 30 --digest-every 10 > "$work/adpcm-$ch.n" 2>&1
+			box "$wbx" "$core" "$agame" --frames 30 --digest-every 10 > "$work/adpcm-$ch.w" 2>&1
+			box "$wbx" "$core" "$agame" --frames 30 --digest-every 10 --rerecord > "$work/adpcm-$ch.r" 2>&1
+			"$native" "$aref" --frames 30 --digest-every 10 > "$work/adpcm-$ch.ref" 2>&1
+			peak="$(digest "$work/adpcm-$ch.n" | head -1 | sed 's/.*peak=//')"
+			said="$(cat "$work"/adpcm-$ch.[nwr] | grep -c "invalid wav data")"
+			{ [ "$(digest "$work/adpcm-$ch.n" | wc -l)" = 4 ] && [ "${peak:-0}" -gt 1000 ] && [ "$said" = 0 ] &&
+				diff <(digest "$work/adpcm-$ch.n") <(digest "$work/adpcm-$ch.ref") > /dev/null &&
+				diff <(digest "$work/adpcm-$ch.n") <(digest "$work/adpcm-$ch.w") > /dev/null &&
+				diff <(digest "$work/adpcm-$ch.n") <(digest "$work/adpcm-$ch.r") > /dev/null; } || ok=0
+			detail="$detail$ch: peak ${peak:-none}, $(digest "$work/adpcm-$ch.n" | tail -1 | grep -o 'audio=[0-9a-f]*'), refused $said; "
+		done
+		verdict adpcm "$ok" "Microsoft ADPCM sounds play as the samples they hold, mono and stereo, the same in both and through savestates" "$detail"
 		;;
 	# ------------------------------------------------ the package, through the engine
 	engine)
