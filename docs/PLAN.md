@@ -518,11 +518,14 @@ machine: under Xvfb it stops at once with "upgrade your drivers Thanks", because
 it insists on the GLX extension GLX_EXT_swap_control, which Xvfb with Mesa does
 not offer.
 
-### What was added (user-decided, 2026-12-02, chimera#714)
+### What was added (2026-12-02, chimera#714)
 
-The owner's decision: "Check upstream, then add it." The functions must not
-read or write files outside the sandbox and must be deterministic, and if the
-highscore list needs saving, it uses the core's save data.
+The owner's decision (user-decided, 2026-12-02): "Check upstream, then add it":
+confirm upstream lacks it, add it and the related highscore functions the game
+needs, and test Spelunky until play starts. The owner's standing rule
+(2026-11-14) also applies: a core changes no file outside the sandbox. That the
+functions are deterministic and that the list is kept in the core's save data
+was chosen by the contributor, not the owner.
 
 Spelunky keeps its records in the list, not a table of players: each place holds
 one record plus an offset (the most money plus 9,000,000 at place 1, the best
