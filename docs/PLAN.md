@@ -682,10 +682,14 @@ data"); broken on purpose (one sample of the reference one higher) it fails.
 imscared, tried on Linux with the issue's own project and movie (5,862 steps):
 it no longer says "invalid wav data", in the native reference or through
 Chimera's engine (`chimera-run`). Its sound changes in six stretches of steps
-between 2677 and 5632, where the game plays those sounds (in one, 4817 to 4839,
-the older core played nothing at all); which stretch is the wardrobe was not
-worked out. The pictures at the seven steps the fog was checked at are the same
-as with the fog fix alone, native and through `chimera-run`.
+between 2677 and 5632, each starting on the step after the game plays one of
+those sounds. A copy of the native reference that logs every `sound_play` (not
+part of the core) shows which: `sfx_Door_shut` in four of them, `sfx_Keys` (the
+key under the nightstand) at step 4816, where the older core played nothing at
+all, and `sfx_Closet` (the wardrobe, `obj_closetbig_facedx`, opened with E) at
+step 5185, for 43 steps, the length of the file. The pictures at the seven
+steps the fog was checked at are the same as with the fog fix alone, native and
+through `chimera-run`.
 
 ## What was proved (2026-11-20)
 
