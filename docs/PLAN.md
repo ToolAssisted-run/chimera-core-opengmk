@@ -808,3 +808,19 @@ a tone, a save file), on Linux, with a build of Chimera made the same day:
   large window with many layers each step may run slower than real time.
 - **Lag frames.** Every step counts as one that read the controls.
 - **A game's own extra files** (see "What the core does not do").
+
+## Turbo states (2026-12-11, Chimera's turbo states check)
+
+Chimera's Turbo seek runs frames without drawing them
+(`SetRenderingEnabled(0)`) and stores states on the way; a state stored on
+such a frame must be the same bytes as one stored after the same frames
+drawn. This core has no `SetRenderingEnabled`: it draws and copies the
+picture on every frame, so the two are the same. The owner decided that
+every core's test script runs Chimera's check for this (user-decided,
+2026-12-10): `run-frontend.sh`'s `engine:turbo-states` plays the test game's
+route and compares the states at frames 100, 200 and 300 stored drawn and
+not drawn (`chimera-run --check-turbo-states`, about 4 seconds for its 4
+runs). The picture changes on the way (frames 50, 150 and 299 are three
+different pictures). It passed on the published package of `dc585fd`. It
+was not broken on purpose: with no switch, there is nothing in the core to
+put back into the state.
