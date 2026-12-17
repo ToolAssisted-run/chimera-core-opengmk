@@ -46,6 +46,7 @@ done
 version="24.0.9"
 sha256="51aa686ca4060e38711a9e8f60c8f1efaa516baf411946ed7f2c265cd582ca4c"
 url="https://archive.mesa3d.org/mesa-$version.tar.xz"
+mirror="https://sources.buildroot.net/mesa3d/mesa-$version.tar.xz"
 
 mesa="$root/build/mesa"
 if [ "$native" = 1 ]; then
@@ -75,7 +76,10 @@ fi
 if [ ! -f "$tarball" ]; then
 	mkdir -p "$cache"
 	echo "mesa: fetching $url"
-	curl -fL --retry 3 -o "$tarball.part" "$url"
+	if ! curl -fL --connect-timeout 20 --retry 2 -o "$tarball.part" "$url"; then
+		echo "mesa: primary failed, fetching $mirror"
+		curl -fL --connect-timeout 20 --retry 3 -o "$tarball.part" "$mirror"
+	fi
 	mv "$tarball.part" "$tarball"
 fi
 echo "$sha256  $tarball" | sha256sum -c - >/dev/null || {

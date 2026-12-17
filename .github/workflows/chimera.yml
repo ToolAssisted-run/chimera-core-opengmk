@@ -87,19 +87,28 @@ jobs:
           [ -f "$mb/build/meson-cpp/build.ninja" ] || meson setup "$mb/build/meson-cpp" "$mb" -Dguest_cpp=true
           meson compile -C "$mb/build/meson-cpp"
 
-      - name: Cache LLVM and Mesa (both flavors)
-        # LLVM (for llvmpipe, the software OpenGL) and Mesa take most of an
-        # hour to build on a runner and change only with their scripts, so the
-        # scripts and the Mesa patch are the key. build/deps holds the source
-        # tarballs, each checked by its SHA-256.
+      - name: Which miniBox commit the runner has
+        id: minibox
+        run: echo "sha=$(git -C chimera-checkout/extern/chimera-common-minibox rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache LLVM (both flavors)
+        # LLVM takes ~45 minutes to build and changes only with its scripts and
+        # miniBox, so keep its cache separate from Mesa.
         uses: actions/cache@v4
         with:
           path: |
             build/llvm-native
             build/llvm-guest
+            build/deps/llvm-project-18.1.8.src.tar.xz
+          key: llvm-${{ runner.os }}-${{ hashFiles('waterbox/build-llvm.sh', 'waterbox/guest-toolchain.cmake') }}-${{ steps.minibox.outputs.sha }}
+
+      - name: Cache Mesa (both flavors)
+        uses: actions/cache@v4
+        with:
+          path: |
             build/mesa
-            build/deps
-          key: llvm-mesa-${{ runner.os }}-${{ hashFiles('waterbox/build-llvm.sh', 'waterbox/guest-toolchain.cmake', 'waterbox/setup-mesa.sh', 'waterbox/mesa-patches/*') }}-${{ hashFiles('chimera-checkout/extern/chimera-common-minibox/.git') }}
+            build/deps/mesa-24.0.9.tar.xz
+          key: mesa-${{ runner.os }}-${{ hashFiles('waterbox/setup-mesa.sh', 'waterbox/mesa-patches/*') }}-${{ steps.minibox.outputs.sha }}
 
       - name: Build and install the core package
         # The commit is the core's authoritative version: this build is the one
